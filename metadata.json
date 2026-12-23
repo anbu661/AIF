@@ -1,0 +1,6 @@
+{
+  "name": "Agni Incubation Foundation",
+  "description": "Digital Incubation and Management System for Agni Incubation Foundation (AIF), Agni College of Technology — public ecosystem portal, multi-category registrations, 5-step startup incubation workflow, QR campus entry/exit, role dashboards, and analytics.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
