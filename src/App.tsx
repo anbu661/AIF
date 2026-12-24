@@ -19,6 +19,8 @@ const FALLBACK_PUBLIC_DATA: PublicBootstrapData = {
   mentors: [],
   partners: [],
   events: [],
+  gallery: [],
+  announcements: [],
   content: [],
   stats: { startupsCount: 0, mentorsCount: 0, facilitiesCount: 0, eventsCount: 0 },
 };

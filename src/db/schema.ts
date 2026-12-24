@@ -102,6 +102,11 @@ export const startups = pgTable(
     productDetails: text('product_details').default(''),
     achievements: text('achievements').default(''),
     tenureMonths: integer('tenure_months').default(24),
+    incubationYear: integer('incubation_year').default(2025),
+    founderNames: text('founder_names').default(''),
+    isFeatured: boolean('is_featured').notNull().default(false),
+    approvalStatus: text('approval_status').notNull().default('approved'), // pending | approved | rejected
+    isActive: boolean('is_active').notNull().default(true),
     isPublic: boolean('is_public').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -121,12 +126,21 @@ export const startupApplications = pgTable(
     userId: integer('user_id')
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    status: text('status').notNull().default('draft'), // draft | submitted | verification | screening | committee_evaluation | presentation | approved | approved_conditions | deferred | rejected | info_required
+    status: text('status').notNull().default('draft'), // draft | submitted | verification | screening | committee_evaluation | presentation | agreement_pending | agreement_signed | approved | approved_conditions | deferred | rejected | info_required
+    applicantType: text('applicant_type').default('agni_student'), // agni_student | other_college_student | existing_company | new_founder | existing_startup
     currentStep: integer('current_step').notNull().default(1),
+    panNumberMasked: text('pan_number_masked').default(''),
+    panVerifiedStatus: text('pan_verified_status').notNull().default('pending'), // pending | verified | correction_required
+    docVerifiedStatus: text('doc_verified_status').notNull().default('pending'), // pending | verified | correction_required
+    meetingScheduledAt: text('meeting_scheduled_at').default(''),
+    meetingNotes: text('meeting_notes').default(''),
+    assignedEvaluatorId: integer('assigned_evaluator_id'),
+    correctionRequest: text('correction_request').default(''),
     step1Details: jsonb('step1_details').$type<Record<string, unknown>>().notNull().default({}),
     step2Team: jsonb('step2_team').$type<Array<Record<string, unknown>>>().notNull().default([]),
     step3BusinessPlan: jsonb('step3_business_plan').$type<Record<string, unknown>>().notNull().default({}),
     step4IpDeclaration: jsonb('step4_ip_declaration').$type<Record<string, unknown>>().notNull().default({}),
+    customFields: jsonb('custom_fields').$type<Record<string, unknown>>().notNull().default({}),
     declarationAccepted: boolean('declaration_accepted').notNull().default(false),
     decisionNotes: text('decision_notes').default(''),
     decidedBy: integer('decided_by'),
@@ -193,13 +207,21 @@ export const startupReports = pgTable('startup_reports', {
     .references(() => startups.id, { onDelete: 'cascade' })
     .notNull(),
   period: text('period').notNull(),
+  reportType: text('report_type').notNull().default('monthly'), // weekly | monthly
   activitySummary: text('activity_summary').notNull(),
   productProgress: text('product_progress').default(''),
+  businessUpdates: text('business_updates').default(''),
+  achievements: text('achievements').default(''),
+  challenges: text('challenges').default(''),
   revenueAmount: numeric('revenue_amount', { precision: 12, scale: 2 }).default('0'),
   fundingRaised: numeric('funding_raised', { precision: 12, scale: 2 }).default('0'),
   ipFiledCount: integer('ip_filed_count').default(0),
   jobsCreated: integer('jobs_created').default(0),
   marketValidation: text('market_validation').default(''),
+  evaluatorFeedback: text('evaluator_feedback').default(''),
+  status: text('status').notNull().default('submitted'), // submitted | reviewed | correction_required
+  reviewedBy: integer('reviewed_by'),
+  reviewedAt: timestamp('reviewed_at'),
   submittedBy: integer('submitted_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -400,7 +422,15 @@ export const events = pgTable('events', {
   eventDate: text('event_date').notNull(),
   eventTime: text('event_time').notNull(),
   venue: text('venue').notNull(),
+  onlineLink: text('online_link').default(''),
   capacity: integer('capacity').notNull().default(100),
+  registrationOpenDate: text('registration_open_date').default(''),
+  registrationCloseDate: text('registration_close_date').default(''),
+  eligibility: text('eligibility').default('All AIF Members'),
+  teamSizeMin: integer('team_size_min').default(1),
+  teamSizeMax: integer('team_size_max').default(1),
+  terms: text('terms').default(''),
+  contactDetails: text('contact_details').default('incubation@act.edu.in'),
   imageUrl: text('image_url').default(''),
   status: text('status').notNull().default('upcoming'), // upcoming | ongoing | completed | cancelled
   isPublic: boolean('is_public').notNull().default(true),
@@ -418,7 +448,9 @@ export const eventRegistrations = pgTable(
     userId: integer('user_id')
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    status: text('status').notNull().default('registered'), // registered | approved | attended | cancelled
+    status: text('status').notNull().default('registered'), // registered | approved | attended | waitlisted | cancelled
+    teamName: text('team_name').default(''),
+    isWaitlisted: boolean('is_waitlisted').notNull().default(false),
     qrToken: text('qr_token').notNull().unique(),
     feedback: text('feedback').default(''),
     certificateIssued: boolean('certificate_issued').notNull().default(false),
@@ -542,4 +574,79 @@ export const systemSettings = pgTable('system_settings', {
   value: jsonb('value').$type<Record<string, unknown>>().notNull().default({}),
   updatedBy: integer('updated_by'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 28. Official Agreement Templates (managed by Admin)
+export const agreementTemplates = pgTable('agreement_templates', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  version: text('version').notNull().default('1.0'),
+  bodyTemplate: text('body_template').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  uploadedBy: integer('uploaded_by'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 29. Generated Incubation Agreements & Signing Evidence
+export const agreements = pgTable(
+  'agreements',
+  {
+    id: serial('id').primaryKey(),
+    agreementCode: text('agreement_code').notNull().unique(),
+    applicationId: integer('application_id')
+      .references(() => startupApplications.id, { onDelete: 'cascade' })
+      .notNull(),
+    startupId: integer('startup_id').references(() => startups.id, { onDelete: 'set null' }),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    templateId: integer('template_id').references(() => agreementTemplates.id, { onDelete: 'set null' }),
+    templateVersion: text('template_version').notNull().default('1.0'),
+    title: text('title').notNull(),
+    populatedBody: text('populated_body').notNull(),
+    status: text('status').notNull().default('pending_signature'), // draft | preview | pending_signature | signed | rejected
+    signerName: text('signer_name').default(''),
+    signerEmail: text('signer_email').default(''),
+    signatureMethod: text('signature_method').default(''), // electronic | hardcopy_upload
+    signatureEvidence: text('signature_evidence').default(''), // required before status=signed
+    verifiedBy: integer('verified_by'),
+    verifiedAt: timestamp('verified_at'),
+    approvedBy: integer('approved_by'),
+    approvedAt: timestamp('approved_at'),
+    signedAt: timestamp('signed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    appIdx: index('agreements_app_idx').on(table.applicationId),
+    statusIdx: index('agreements_status_idx').on(table.status),
+  }),
+);
+
+// 30. Homepage Auto-Scrolling Gallery Items
+export const galleryItems = pgTable('gallery_items', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  caption: text('caption').default(''),
+  category: text('category').notNull().default('Events'),
+  imageUrl: text('image_url').notNull(),
+  eventDate: text('event_date').default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 31. Announcements & Downloadable Resources
+export const announcementsResources = pgTable('announcements_resources', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('guideline'), // instruction | guideline | procedure | rules | document_req | competition | training | resource
+  body: text('body').notNull(),
+  fileName: text('file_name').default(''),
+  fileUrl: text('file_url').default(''),
+  targetAudience: text('target_audience').notNull().default('all'), // all | students | startups | mentors | evaluators
+  isPublished: boolean('is_published').notNull().default(true),
+  createdBy: integer('created_by'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });

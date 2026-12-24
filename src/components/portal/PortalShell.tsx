@@ -10,10 +10,12 @@ import {
   Clock,
   FileText,
   Home,
+  Image as ImageIcon,
   Layers,
   LayoutDashboard,
   Lock,
   LogOut,
+  Megaphone,
   Menu,
   QrCode,
   Rocket,
@@ -28,6 +30,7 @@ import {
 import { ADMIN_ROLE_LIST, ROLE_LABELS, type UserProfile } from '../../lib/types.ts';
 import { AIF_LOGO_PATH } from '../ui/LoadingScreen.tsx';
 import { AdminSections, type AdminSectionKey } from './AdminSections.tsx';
+import { EvaluatorDashboard } from './EvaluatorDashboard.tsx';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
 import { UserDashboard } from './UserDashboard.tsx';
 
@@ -47,12 +50,16 @@ const ADMIN_NAV: { key: AdminSectionKey; label: string; icon: typeof LayoutDashb
   { key: 'startups', label: 'Startup Management', icon: Building2 },
   { key: 'applications', label: 'Startup Applications', icon: Rocket },
   { key: 'committee', label: 'Evaluation Committee', icon: Scale },
+  { key: 'agreements', label: 'Agreements & Templates', icon: FileText },
+  { key: 'progress_reports', label: 'Progress Reports', icon: BarChart3 },
   { key: 'incubation', label: 'Incubation Management', icon: Layers },
   { key: 'mentors', label: 'Mentor Management', icon: UserCheck },
   { key: 'attendance', label: 'Attendance Management', icon: Clock },
   { key: 'entry_exit', label: 'Campus Entry / Exit', icon: QrCode },
   { key: 'visitors', label: 'Visitor Management', icon: ShieldCheck },
   { key: 'events', label: 'Events Management', icon: Calendar },
+  { key: 'gallery', label: 'Homepage Gallery', icon: ImageIcon },
+  { key: 'announcements', label: 'Announcements & Resources', icon: Megaphone },
   { key: 'facilities', label: 'Facilities Management', icon: Building2 },
   { key: 'assets', label: 'Asset Management', icon: Box },
   { key: 'documents', label: 'Documents and IP', icon: FileText },
@@ -74,7 +81,8 @@ export function PortalShell({
 }: PortalShellProps) {
   const isAdmin = user.roles.some((r) => ADMIN_ROLE_LIST.includes(r));
   const isSecurity = user.roles.includes('security');
-  const [viewMode, setViewMode] = useState<'admin' | 'security' | 'member'>(
+  const isEvaluator = user.roles.includes('committee_member');
+  const [viewMode, setViewMode] = useState<'admin' | 'security' | 'evaluator' | 'member'>(
     initialMode === 'admin' && isAdmin
       ? 'admin'
       : initialMode === 'security' && (isAdmin || isSecurity)
@@ -83,9 +91,11 @@ export function PortalShell({
           ? 'member'
           : isAdmin
             ? 'admin'
-            : isSecurity
-              ? 'security'
-              : 'member',
+            : isEvaluator
+              ? 'evaluator'
+              : isSecurity
+                ? 'security'
+                : 'member',
   );
   const [adminSection, setAdminSection] = useState<AdminSectionKey>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -115,22 +125,32 @@ export function PortalShell({
           </button>
         </div>
 
-        {(isAdmin || isSecurity) && (
-          <div className="px-3 pt-4 pb-2 flex gap-1">
+        {(isAdmin || isSecurity || isEvaluator) && (
+          <div className="px-3 pt-4 pb-2 flex flex-wrap gap-1">
             {isAdmin && (
               <button
                 onClick={() => setViewMode('admin')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                   viewMode === 'admin' ? 'bg-royal-600 text-white' : 'bg-navy-950/60 text-slate-300 hover:text-white'
                 }`}
               >
                 Admin
               </button>
             )}
+            {(isAdmin || isEvaluator) && (
+              <button
+                onClick={() => setViewMode('evaluator')}
+                className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                  viewMode === 'evaluator' ? 'bg-royal-600 text-white' : 'bg-navy-950/60 text-slate-300 hover:text-white'
+                }`}
+              >
+                Eval
+              </button>
+            )}
             {(isAdmin || isSecurity) && (
               <button
                 onClick={() => setViewMode('security')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                   viewMode === 'security' ? 'bg-royal-600 text-white' : 'bg-navy-950/60 text-slate-300 hover:text-white'
                 }`}
               >
@@ -139,7 +159,7 @@ export function PortalShell({
             )}
             <button
               onClick={() => setViewMode('member')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                 viewMode === 'member' ? 'bg-royal-600 text-white' : 'bg-navy-950/60 text-slate-300 hover:text-white'
               }`}
             >
@@ -274,6 +294,8 @@ export function PortalShell({
         <main className="flex-1 p-5 sm:p-8 max-w-[1440px] w-full mx-auto">
           {viewMode === 'admin' && isAdmin ? (
             <AdminSections section={adminSection} currentUser={user} />
+          ) : viewMode === 'evaluator' && (isAdmin || isEvaluator) ? (
+            <EvaluatorDashboard user={user} />
           ) : viewMode === 'security' && (isAdmin || isSecurity) ? (
             <QrScannerPanel isAdmin={isAdmin} />
           ) : (

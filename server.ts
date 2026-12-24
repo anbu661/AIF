@@ -4,13 +4,16 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { and, count, desc, eq, ilike, isNull, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { createServer as createViteServer } from 'vite';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 
 import { db } from './src/db/index.ts';
 import {
+  agreementTemplates,
+  agreements,
+  announcementsResources,
   assets,
   attendanceRecords,
   auditLogs,
@@ -23,6 +26,7 @@ import {
   facilities,
   facilityBookings,
   financeRecords,
+  galleryItems,
   industryPartners,
   mentorAssignments,
   mentorMeetings,
@@ -79,6 +83,21 @@ function isAdmin(req: AuthRequest): boolean {
   return Boolean(req.dbUser?.roles.some((r) => ADMIN_ROLES.includes(r)));
 }
 
+function isEvaluator(req: AuthRequest): boolean {
+  return Boolean(req.dbUser?.roles.includes('committee_member'));
+}
+
+// Mask PAN so plaintext PAN numbers are never exposed in logs or public endpoints
+function maskPan(raw: string): string {
+  const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!clean) return '';
+  if (clean.length <= 4) return '****';
+  if (clean.includes('*')) return clean.slice(0, 12);
+  const first = clean.slice(0, Math.min(5, Math.max(2, clean.length - 4)));
+  const last = clean.slice(-1);
+  return `${first}****${last}`;
+}
+
 // Check time range overlap (HH:MM)
 function timesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
   return startA < endB && startB < endA;
@@ -93,14 +112,35 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/public/bootstrap', async (_req, res) => {
   try {
     await ensureInstitutionalSeed();
-    const [facRows, startupRows, mentorRows, partnerRows, eventRows, cmsRows] = await Promise.all([
-      db.select().from(facilities).where(eq(facilities.isPublic, true)).orderBy(facilities.id),
-      db.select().from(startups).where(eq(startups.isPublic, true)).orderBy(desc(startups.id)),
-      db.select().from(mentors).where(eq(mentors.isPublic, true)).orderBy(mentors.id),
-      db.select().from(industryPartners).where(eq(industryPartners.isPublic, true)).orderBy(industryPartners.id),
-      db.select().from(events).where(eq(events.isPublic, true)).orderBy(events.eventDate),
-      db.select().from(publicContent).orderBy(publicContent.id),
-    ]);
+    const [facRows, startupRows, mentorRows, partnerRows, eventRows, galleryRows, announcementRows, cmsRows] =
+      await Promise.all([
+        db.select().from(facilities).where(eq(facilities.isPublic, true)).orderBy(facilities.id),
+        db
+          .select()
+          .from(startups)
+          .where(
+            and(
+              eq(startups.isPublic, true),
+              eq(startups.isActive, true),
+              eq(startups.approvalStatus, 'approved'),
+            ),
+          )
+          .orderBy(desc(startups.isFeatured), desc(startups.incubationYear), desc(startups.id)),
+        db.select().from(mentors).where(eq(mentors.isPublic, true)).orderBy(mentors.id),
+        db.select().from(industryPartners).where(eq(industryPartners.isPublic, true)).orderBy(industryPartners.id),
+        db.select().from(events).where(eq(events.isPublic, true)).orderBy(events.eventDate),
+        db
+          .select()
+          .from(galleryItems)
+          .where(eq(galleryItems.isActive, true))
+          .orderBy(asc(galleryItems.sortOrder), desc(galleryItems.id)),
+        db
+          .select()
+          .from(announcementsResources)
+          .where(eq(announcementsResources.isPublished, true))
+          .orderBy(desc(announcementsResources.createdAt)),
+        db.select().from(publicContent).orderBy(publicContent.id),
+      ]);
 
     res.json({
       facilities: facRows,
@@ -108,6 +148,8 @@ app.get('/api/public/bootstrap', async (_req, res) => {
       mentors: mentorRows,
       partners: partnerRows,
       events: eventRows,
+      gallery: galleryRows,
+      announcements: announcementRows,
       content: cmsRows,
       stats: {
         startupsCount: startupRows.length,
@@ -118,6 +160,27 @@ app.get('/api/public/bootstrap', async (_req, res) => {
     });
   } catch (error) {
     handleDbError(res, 'Failed to load public portal data', error);
+  }
+});
+
+app.get('/api/public/application-config', async (_req, res) => {
+  try {
+    await ensureInstitutionalSeed();
+    const [row] = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.key, 'application_config'))
+      .limit(1);
+    res.json({
+      config: row?.value || {
+        requirePan: true,
+        requireIdDoc: true,
+        requireCompanyRegForExisting: true,
+        additionalFields: [],
+      },
+    });
+  } catch (error) {
+    handleDbError(res, 'Failed to load application config', error);
   }
 });
 
@@ -152,9 +215,12 @@ app.post('/api/public/contact', async (req, res) => {
 const registrationSchema = z.object({
   category: z.enum([
     'student',
+    'agni_student',
+    'other_college_student',
     'faculty',
     'staff',
     'startup_founder',
+    'existing_company',
     'innovator',
     'mentor',
     'industry_partner',
@@ -187,6 +253,7 @@ app.get('/api/public/visitor-pass', async (req, res) => {
         expectedTime: visitors.expectedTime,
         status: visitors.status,
         passToken: visitors.passToken,
+        passExpiresAt: visitors.passExpiresAt,
         groupSize: visitors.groupSize,
       })
       .from(visitors)
@@ -197,7 +264,8 @@ app.get('/api/public/visitor-pass', async (req, res) => {
       res.status(404).json({ error: 'No visitor pass found for that QR token.' });
       return;
     }
-    res.json({ visitor: row });
+    const isExpired = Boolean(row.passExpiresAt && new Date(row.passExpiresAt).getTime() < Date.now());
+    res.json({ visitor: { ...row, isExpired } });
   } catch (error) {
     handleDbError(res, 'Failed to verify visitor pass', error);
   }
@@ -353,6 +421,10 @@ app.get('/api/me/summary', requireAuth, async (req: AuthRequest, res) => {
       allMentors,
       allMentorAssignments,
       allMentorMeetings,
+      myAgreements,
+      publishedAnnouncements,
+      allStartupReports,
+      allMilestones,
     ] = await Promise.all([
       db.select().from(entryExitLogs).where(eq(entryExitLogs.userId, userId)).orderBy(desc(entryExitLogs.entryTime)).limit(15),
       db.select().from(attendanceRecords).where(eq(attendanceRecords.userId, userId)).orderBy(desc(attendanceRecords.date)).limit(30),
@@ -361,12 +433,15 @@ app.get('/api/me/summary', requireAuth, async (req: AuthRequest, res) => {
           id: eventRegistrations.id,
           eventId: eventRegistrations.eventId,
           status: eventRegistrations.status,
+          teamName: eventRegistrations.teamName,
+          isWaitlisted: eventRegistrations.isWaitlisted,
           qrToken: eventRegistrations.qrToken,
           eventTitle: events.title,
           eventDate: events.eventDate,
           eventTime: events.eventTime,
           venue: events.venue,
           category: events.category,
+          certificateIssued: eventRegistrations.certificateIssued,
         })
         .from(eventRegistrations)
         .innerJoin(events, eq(eventRegistrations.eventId, events.id))
@@ -427,6 +502,15 @@ app.get('/api/me/summary', requireAuth, async (req: AuthRequest, res) => {
         .innerJoin(startups, eq(mentorMeetings.startupId, startups.id))
         .orderBy(desc(mentorMeetings.scheduledAt))
         .limit(20),
+      db.select().from(agreements).where(eq(agreements.userId, userId)).orderBy(desc(agreements.createdAt)),
+      db
+        .select()
+        .from(announcementsResources)
+        .where(eq(announcementsResources.isPublished, true))
+        .orderBy(desc(announcementsResources.createdAt))
+        .limit(25),
+      db.select().from(startupReports).orderBy(desc(startupReports.createdAt)).limit(50),
+      db.select().from(milestones).orderBy(milestones.targetDate).limit(50),
     ]);
 
     const myMentorProfile = allMentors.find((m) => m.userId === userId);
@@ -437,6 +521,8 @@ app.get('/api/me/summary', requireAuth, async (req: AuthRequest, res) => {
     const relevantMeetings = allMentorMeetings.filter((mt) =>
       relevantAssignments.some((a) => a.mentorName === mt.mentorName && a.startupName === mt.startupName),
     );
+    const myStartupReports = allStartupReports.filter((r) => myStartupIds.has(r.startupId) || r.submittedBy === userId);
+    const myMilestones = allMilestones.filter((m) => myStartupIds.has(m.startupId));
 
     res.json({
       entryLogs: myLogs,
@@ -452,6 +538,10 @@ app.get('/api/me/summary', requireAuth, async (req: AuthRequest, res) => {
       partners: allPartners,
       mentorAssignments: relevantAssignments,
       mentorMeetings: relevantMeetings,
+      agreements: myAgreements,
+      announcements: publishedAnnouncements,
+      startupReports: myStartupReports,
+      milestones: myMilestones,
     });
   } catch (error) {
     handleDbError(res, 'Failed to load dashboard summary', error);
@@ -582,6 +672,33 @@ app.get('/api/admin/overview', requireAuth, requireRoles(...ADMIN_ROLES), async 
       }
     }
 
+    const [
+      [pendingDocVerifications],
+      [pendingAgreements],
+      [signedAgreements],
+      [progressReportsCount],
+      [galleryCount],
+      [announcementsCount],
+    ] = await Promise.all([
+      db
+        .select({ value: count() })
+        .from(startupApplications)
+        .where(
+          or(
+            eq(startupApplications.docVerifiedStatus, 'pending'),
+            eq(startupApplications.panVerifiedStatus, 'pending'),
+          ),
+        ),
+      db
+        .select({ value: count() })
+        .from(agreements)
+        .where(or(eq(agreements.status, 'pending_signature'), eq(agreements.status, 'preview'))),
+      db.select({ value: count() }).from(agreements).where(eq(agreements.status, 'signed')),
+      db.select({ value: count() }).from(startupReports),
+      db.select({ value: count() }).from(galleryItems).where(eq(galleryItems.isActive, true)),
+      db.select({ value: count() }).from(announcementsResources).where(eq(announcementsResources.isPublished, true)),
+    ]);
+
     res.json({
       stats: {
         totalUsers: totalUsers?.value ?? 0,
@@ -596,6 +713,12 @@ app.get('/api/admin/overview', requireAuth, requireRoles(...ADMIN_ROLES), async 
         upcomingEvents: upcomingEvents?.value ?? 0,
         pendingBookings: pendingBookings?.value ?? 0,
         milestonesDue: delayedMilestones?.value ?? 0,
+        pendingDocVerifications: pendingDocVerifications?.value ?? 0,
+        pendingAgreements: pendingAgreements?.value ?? 0,
+        signedAgreements: signedAgreements?.value ?? 0,
+        progressReportsCount: progressReportsCount?.value ?? 0,
+        galleryCount: galleryCount?.value ?? 0,
+        announcementsCount: announcementsCount?.value ?? 0,
       },
       charts: {
         startupsByStage: stageCounts.map((r) => ({ stage: r.stage, count: Number(r.value) })),
@@ -869,7 +992,9 @@ app.patch('/api/admin/registrations/:id', requireAuth, requireRoles(...ADMIN_ROL
     if (status === 'approved' && updated.userId) {
       await db.update(users).set({ status: 'active', updatedAt: new Date() }).where(eq(users.id, updated.userId));
       // Only map to non-admin member roles; admin privileges must be granted explicitly by authorized administrators
-      const mappedRole = updated.category;
+      let mappedRole = updated.category;
+      if (mappedRole === 'agni_student' || mappedRole === 'other_college_student') mappedRole = 'student';
+      if (mappedRole === 'existing_company') mappedRole = 'startup_founder';
       await db
         .insert(userRoles)
         .values({ userId: updated.userId, role: mappedRole, assignedBy: req.dbUser!.id })
@@ -903,35 +1028,55 @@ app.patch('/api/admin/registrations/:id', requireAuth, requireRoles(...ADMIN_ROL
 // -------------------- Startup Applications & Evaluations --------------------
 app.get('/api/startup-applications', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const canSeeAll = req.dbUser!.roles.some((r) => COMMITTEE_ROLES.includes(r));
-    const rows = canSeeAll
+    const admin = isAdmin(req);
+    const evaluator = isEvaluator(req);
+    const selectFields = {
+      id: startupApplications.id,
+      applicationCode: startupApplications.applicationCode,
+      userId: startupApplications.userId,
+      applicantName: users.fullName,
+      applicantEmail: users.email,
+      applicantType: startupApplications.applicantType,
+      status: startupApplications.status,
+      currentStep: startupApplications.currentStep,
+      panNumberMasked: startupApplications.panNumberMasked,
+      panVerifiedStatus: startupApplications.panVerifiedStatus,
+      docVerifiedStatus: startupApplications.docVerifiedStatus,
+      meetingScheduledAt: startupApplications.meetingScheduledAt,
+      meetingNotes: startupApplications.meetingNotes,
+      assignedEvaluatorId: startupApplications.assignedEvaluatorId,
+      correctionRequest: startupApplications.correctionRequest,
+      customFields: startupApplications.customFields,
+      step1Details: startupApplications.step1Details,
+      step2Team: startupApplications.step2Team,
+      step3BusinessPlan: startupApplications.step3BusinessPlan,
+      step4IpDeclaration: startupApplications.step4IpDeclaration,
+      declarationAccepted: startupApplications.declarationAccepted,
+      decisionNotes: startupApplications.decisionNotes,
+      decidedAt: startupApplications.decidedAt,
+      createdAt: startupApplications.createdAt,
+      updatedAt: startupApplications.updatedAt,
+    };
+
+    const rows = admin
       ? await db
-          .select({
-            id: startupApplications.id,
-            applicationCode: startupApplications.applicationCode,
-            userId: startupApplications.userId,
-            applicantName: users.fullName,
-            applicantEmail: users.email,
-            status: startupApplications.status,
-            currentStep: startupApplications.currentStep,
-            step1Details: startupApplications.step1Details,
-            step2Team: startupApplications.step2Team,
-            step3BusinessPlan: startupApplications.step3BusinessPlan,
-            step4IpDeclaration: startupApplications.step4IpDeclaration,
-            declarationAccepted: startupApplications.declarationAccepted,
-            decisionNotes: startupApplications.decisionNotes,
-            decidedAt: startupApplications.decidedAt,
-            createdAt: startupApplications.createdAt,
-            updatedAt: startupApplications.updatedAt,
-          })
+          .select(selectFields)
           .from(startupApplications)
           .innerJoin(users, eq(startupApplications.userId, users.id))
           .orderBy(desc(startupApplications.updatedAt))
-      : await db
-          .select()
-          .from(startupApplications)
-          .where(eq(startupApplications.userId, req.dbUser!.id))
-          .orderBy(desc(startupApplications.updatedAt));
+      : evaluator
+        ? await db
+            .select(selectFields)
+            .from(startupApplications)
+            .innerJoin(users, eq(startupApplications.userId, users.id))
+            .where(eq(startupApplications.assignedEvaluatorId, req.dbUser!.id))
+            .orderBy(desc(startupApplications.updatedAt))
+        : await db
+            .select(selectFields)
+            .from(startupApplications)
+            .innerJoin(users, eq(startupApplications.userId, users.id))
+            .where(eq(startupApplications.userId, req.dbUser!.id))
+            .orderBy(desc(startupApplications.updatedAt));
 
     res.json({ applications: rows });
   } catch (error) {
@@ -942,10 +1087,16 @@ app.get('/api/startup-applications', requireAuth, async (req: AuthRequest, res) 
 const appUpsertSchema = z.object({
   currentStep: z.number().int().min(1).max(5).optional().default(1),
   status: z.enum(['draft', 'submitted']).optional().default('draft'),
+  applicantType: z
+    .enum(['agni_student', 'other_college_student', 'existing_company', 'new_founder', 'existing_startup'])
+    .optional()
+    .default('agni_student'),
+  panNumber: z.string().max(30).optional().default(''),
   step1Details: z.record(z.string(), z.unknown()).optional().default({}),
   step2Team: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   step3BusinessPlan: z.record(z.string(), z.unknown()).optional().default({}),
   step4IpDeclaration: z.record(z.string(), z.unknown()).optional().default({}),
+  customFields: z.record(z.string(), z.unknown()).optional().default({}),
   declarationAccepted: z.boolean().optional().default(false),
 });
 
@@ -956,13 +1107,15 @@ app.post('/api/startup-applications', requireAuth, async (req: AuthRequest, res)
       res.status(400).json({ error: 'Invalid startup application data.' });
       return;
     }
+    const { panNumber, ...rest } = parsed.data;
     const appCode = generateRefCode('AIF-APP');
     const [created] = await db
       .insert(startupApplications)
       .values({
         applicationCode: appCode,
         userId: req.dbUser!.id,
-        ...parsed.data,
+        panNumberMasked: maskPan(panNumber || String(rest.step1Details?.['panNumber'] || '')),
+        ...rest,
       })
       .returning();
 
@@ -976,7 +1129,7 @@ app.post('/api/startup-applications', requireAuth, async (req: AuthRequest, res)
       await createNotification({
         userId: req.dbUser!.id,
         title: 'Application Received',
-        message: `Your startup application ${appCode} has been submitted for initial verification.`,
+        message: `Your startup application ${appCode} has been submitted for document verification.`,
         category: 'startup',
       });
     }
@@ -1008,9 +1161,11 @@ app.patch('/api/startup-applications/:id', requireAuth, async (req: AuthRequest,
       res.status(403).json({ error: 'Not authorized to edit this application.' });
       return;
     }
+    const { panNumber, ...rest } = parsed.data;
+    const masked = panNumber ? maskPan(panNumber) : existing.panNumberMasked;
     const [updated] = await db
       .update(startupApplications)
-      .set({ ...parsed.data, updatedAt: new Date() })
+      .set({ ...rest, panNumberMasked: masked, updatedAt: new Date() })
       .where(eq(startupApplications.id, id))
       .returning();
 
@@ -1028,6 +1183,109 @@ app.patch('/api/startup-applications/:id', requireAuth, async (req: AuthRequest,
   }
 });
 
+// Admin or assigned Evaluator verification, assignment, meeting schedule, and correction requests
+app.patch('/api/startup-applications/:id/verify', requireAuth, requireRoles(...COMMITTEE_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid application ID.' });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(startupApplications)
+      .where(eq(startupApplications.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    if (!isAdmin(req) && existing.assignedEvaluatorId !== req.dbUser!.id) {
+      res.status(403).json({ error: 'Evaluators may only verify applications assigned to them.' });
+      return;
+    }
+
+    const schema = z.object({
+      panVerifiedStatus: z.enum(['pending', 'verified', 'correction_required']).optional(),
+      docVerifiedStatus: z.enum(['pending', 'verified', 'correction_required']).optional(),
+      meetingScheduledAt: z.string().max(80).optional(),
+      meetingNotes: z.string().max(1500).optional(),
+      assignedEvaluatorId: z.number().int().positive().nullable().optional(),
+      correctionRequest: z.string().max(1500).optional(),
+      status: z
+        .enum([
+          'verification',
+          'screening',
+          'committee_evaluation',
+          'presentation',
+          'agreement_pending',
+          'agreement_signed',
+          'info_required',
+        ])
+        .optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid verification update.' });
+      return;
+    }
+    const update: Partial<typeof startupApplications.$inferInsert> = { updatedAt: new Date() };
+    if (parsed.data.panVerifiedStatus !== undefined) update.panVerifiedStatus = parsed.data.panVerifiedStatus;
+    if (parsed.data.docVerifiedStatus !== undefined) update.docVerifiedStatus = parsed.data.docVerifiedStatus;
+    if (parsed.data.meetingScheduledAt !== undefined) update.meetingScheduledAt = parsed.data.meetingScheduledAt;
+    if (parsed.data.meetingNotes !== undefined) update.meetingNotes = parsed.data.meetingNotes;
+    if (parsed.data.correctionRequest !== undefined) update.correctionRequest = parsed.data.correctionRequest;
+    if (parsed.data.status !== undefined) update.status = parsed.data.status;
+    if (parsed.data.assignedEvaluatorId !== undefined && isAdmin(req)) {
+      update.assignedEvaluatorId = parsed.data.assignedEvaluatorId;
+    }
+
+    const [updated] = await db
+      .update(startupApplications)
+      .set(update)
+      .where(eq(startupApplications.id, id))
+      .returning();
+
+    if (parsed.data.assignedEvaluatorId && isAdmin(req)) {
+      await createNotification({
+        userId: parsed.data.assignedEvaluatorId,
+        title: 'Application Assigned for Evaluation',
+        message: `You have been assigned startup application ${existing.applicationCode} to verify and evaluate.`,
+        category: 'evaluation',
+      });
+    }
+    if (parsed.data.correctionRequest) {
+      await createNotification({
+        userId: existing.userId,
+        title: 'Corrections Requested on Application',
+        message: `${existing.applicationCode}: ${parsed.data.correctionRequest}`,
+        category: 'startup',
+      });
+    }
+    if (parsed.data.meetingScheduledAt) {
+      await createNotification({
+        userId: existing.userId,
+        title: 'Evaluation Meeting Scheduled',
+        message: `Your review meeting for ${existing.applicationCode} is scheduled for ${parsed.data.meetingScheduledAt}.`,
+        category: 'evaluation',
+      });
+    }
+
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'application_verification_updated',
+      entityType: 'startup_application',
+      entityId: id,
+      details: parsed.data,
+    });
+
+    res.json({ application: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to update verification status', error);
+  }
+});
+
 app.patch('/api/startup-applications/:id/stage', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
   try {
     const id = parseId(req.params.id);
@@ -1037,6 +1295,8 @@ app.patch('/api/startup-applications/:id/stage', requireAuth, requireRoles(...AD
         'screening',
         'committee_evaluation',
         'presentation',
+        'agreement_pending',
+        'agreement_signed',
         'approved',
         'approved_conditions',
         'deferred',
@@ -1215,6 +1475,7 @@ app.post('/api/startups', requireAuth, requireRoles(...ADMIN_ROLES), async (req:
   try {
     const schema = z.object({
       name: z.string().trim().min(2).max(160),
+      logoUrl: z.string().max(2_000_000).optional().default(''),
       domain: z.string().trim().min(2).max(100),
       stage: z.string().default('ideation'),
       teamSize: z.number().int().min(1).default(1),
@@ -1224,6 +1485,11 @@ app.post('/api/startups', requireAuth, requireRoles(...ADMIN_ROLES), async (req:
       description: z.string().trim().min(5),
       productDetails: z.string().default(''),
       achievements: z.string().default(''),
+      incubationYear: z.number().int().min(2010).max(2035).optional().default(new Date().getFullYear()),
+      founderNames: z.string().max(240).optional().default(''),
+      isFeatured: z.boolean().optional().default(false),
+      approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional().default('approved'),
+      isActive: z.boolean().optional().default(true),
       isPublic: z.boolean().default(false),
     });
     const parsed = schema.safeParse(req.body);
@@ -1262,15 +1528,49 @@ app.patch('/api/startups/:id', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
     const allowed: Partial<typeof startups.$inferInsert> = { updatedAt: new Date() };
-    if (typeof req.body?.stage === 'string' && isAdmin(req)) allowed.stage = req.body.stage;
-    if (typeof req.body?.isPublic === 'boolean' && isAdmin(req)) allowed.isPublic = req.body.isPublic;
+    if (isAdmin(req)) {
+      if (typeof req.body?.name === 'string' && req.body.name.trim()) allowed.name = req.body.name.trim();
+      if (typeof req.body?.domain === 'string' && req.body.domain.trim()) allowed.domain = req.body.domain.trim();
+      if (typeof req.body?.stage === 'string') allowed.stage = req.body.stage;
+      if (typeof req.body?.isPublic === 'boolean') allowed.isPublic = req.body.isPublic;
+      if (typeof req.body?.isFeatured === 'boolean') allowed.isFeatured = req.body.isFeatured;
+      if (typeof req.body?.isActive === 'boolean') allowed.isActive = req.body.isActive;
+      if (['pending', 'approved', 'rejected'].includes(req.body?.approvalStatus)) {
+        allowed.approvalStatus = req.body.approvalStatus;
+      }
+      if (typeof req.body?.incubationYear === 'number') allowed.incubationYear = req.body.incubationYear;
+      if (typeof req.body?.founderNames === 'string') allowed.founderNames = req.body.founderNames;
+      if (typeof req.body?.logoUrl === 'string') allowed.logoUrl = req.body.logoUrl;
+    }
     if (typeof req.body?.achievements === 'string') allowed.achievements = req.body.achievements;
     if (typeof req.body?.productDetails === 'string') allowed.productDetails = req.body.productDetails;
     if (typeof req.body?.description === 'string') allowed.description = req.body.description;
+    if (typeof req.body?.website === 'string') allowed.website = req.body.website;
     const [updated] = await db.update(startups).set(allowed).where(eq(startups.id, id)).returning();
     res.json({ startup: updated });
   } catch (error) {
     handleDbError(res, 'Failed to update startup', error);
+  }
+});
+
+app.delete('/api/startups/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid startup ID.' });
+      return;
+    }
+    await db.delete(startups).where(eq(startups.id, id));
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'startup_deleted',
+      entityType: 'startup',
+      entityId: id,
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    handleDbError(res, 'Failed to delete startup', error);
   }
 });
 
@@ -1345,25 +1645,60 @@ app.patch('/api/milestones/:id', requireAuth, async (req, res) => {
   }
 });
 
-app.get('/api/startup-reports', requireAuth, async (_req, res) => {
+app.get('/api/startup-reports', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const rows = await db
-      .select({
-        id: startupReports.id,
-        startupId: startupReports.startupId,
-        startupName: startups.name,
-        period: startupReports.period,
-        activitySummary: startupReports.activitySummary,
-        revenueAmount: startupReports.revenueAmount,
-        fundingRaised: startupReports.fundingRaised,
-        ipFiledCount: startupReports.ipFiledCount,
-        jobsCreated: startupReports.jobsCreated,
-        createdAt: startupReports.createdAt,
-      })
+    const admin = isAdmin(req);
+    const evaluator = isEvaluator(req);
+    const baseSelect = {
+      id: startupReports.id,
+      startupId: startupReports.startupId,
+      startupName: startups.name,
+      founderUserId: startups.founderUserId,
+      period: startupReports.period,
+      reportType: startupReports.reportType,
+      activitySummary: startupReports.activitySummary,
+      productProgress: startupReports.productProgress,
+      businessUpdates: startupReports.businessUpdates,
+      achievements: startupReports.achievements,
+      challenges: startupReports.challenges,
+      revenueAmount: startupReports.revenueAmount,
+      fundingRaised: startupReports.fundingRaised,
+      ipFiledCount: startupReports.ipFiledCount,
+      jobsCreated: startupReports.jobsCreated,
+      marketValidation: startupReports.marketValidation,
+      evaluatorFeedback: startupReports.evaluatorFeedback,
+      status: startupReports.status,
+      reviewedBy: startupReports.reviewedBy,
+      reviewedAt: startupReports.reviewedAt,
+      submittedBy: startupReports.submittedBy,
+      createdAt: startupReports.createdAt,
+    };
+
+    const allRows = await db
+      .select(baseSelect)
       .from(startupReports)
       .innerJoin(startups, eq(startupReports.startupId, startups.id))
       .orderBy(desc(startupReports.createdAt));
-    res.json({ reports: rows });
+
+    if (admin) {
+      res.json({ reports: allRows });
+      return;
+    }
+    if (evaluator) {
+      // Evaluators only see reports for startups linked to applications assigned to them
+      const assignedApps = await db
+        .select({ userId: startupApplications.userId })
+        .from(startupApplications)
+        .where(eq(startupApplications.assignedEvaluatorId, req.dbUser!.id));
+      const allowedFounderIds = new Set(assignedApps.map((a) => a.userId));
+      const filtered = allRows.filter((r) => r.founderUserId !== null && allowedFounderIds.has(r.founderUserId));
+      res.json({ reports: filtered });
+      return;
+    }
+    const mine = allRows.filter(
+      (r) => r.founderUserId === req.dbUser!.id || r.submittedBy === req.dbUser!.id,
+    );
+    res.json({ reports: mine });
   } catch (error) {
     handleDbError(res, 'Failed to load startup reports', error);
   }
@@ -1374,8 +1709,12 @@ app.post('/api/startup-reports', requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       startupId: z.number().int().positive(),
       period: z.string().trim().min(2).max(60),
+      reportType: z.enum(['weekly', 'monthly']).optional().default('monthly'),
       activitySummary: z.string().trim().min(5).max(2000),
       productProgress: z.string().max(1000).default(''),
+      businessUpdates: z.string().max(1500).optional().default(''),
+      achievements: z.string().max(1500).optional().default(''),
+      challenges: z.string().max(1500).optional().default(''),
       revenueAmount: z.number().min(0).default(0),
       fundingRaised: z.number().min(0).default(0),
       ipFiledCount: z.number().int().min(0).default(0),
@@ -1393,12 +1732,89 @@ app.post('/api/startup-reports', requireAuth, async (req: AuthRequest, res) => {
         ...parsed.data,
         revenueAmount: String(parsed.data.revenueAmount),
         fundingRaised: String(parsed.data.fundingRaised),
+        status: 'submitted',
         submittedBy: req.dbUser!.id,
       })
       .returning();
     res.status(201).json({ report: created });
   } catch (error) {
     handleDbError(res, 'Failed to submit startup report', error);
+  }
+});
+
+app.patch('/api/startup-reports/:id/review', requireAuth, requireRoles(...COMMITTEE_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    const schema = z.object({
+      status: z.enum(['reviewed', 'correction_required', 'submitted']),
+      evaluatorFeedback: z.string().max(2000).default(''),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'Invalid report review fields.' });
+      return;
+    }
+    const [existing] = await db
+      .select({
+        id: startupReports.id,
+        startupId: startupReports.startupId,
+        period: startupReports.period,
+        founderUserId: startups.founderUserId,
+      })
+      .from(startupReports)
+      .innerJoin(startups, eq(startupReports.startupId, startups.id))
+      .where(eq(startupReports.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    if (!isAdmin(req)) {
+      const assigned = await db
+        .select({ id: startupApplications.id })
+        .from(startupApplications)
+        .where(
+          and(
+            eq(startupApplications.assignedEvaluatorId, req.dbUser!.id),
+            eq(startupApplications.userId, existing.founderUserId || -1),
+          ),
+        )
+        .limit(1);
+      if (!assigned.length) {
+        res.status(403).json({ error: 'Not authorized to review this startup report.' });
+        return;
+      }
+    }
+    const [updated] = await db
+      .update(startupReports)
+      .set({
+        status: parsed.data.status,
+        evaluatorFeedback: parsed.data.evaluatorFeedback,
+        reviewedBy: req.dbUser!.id,
+        reviewedAt: new Date(),
+      })
+      .where(eq(startupReports.id, id))
+      .returning();
+
+    if (existing.founderUserId) {
+      await createNotification({
+        userId: existing.founderUserId,
+        title: `Progress Report ${parsed.data.status === 'correction_required' ? 'Needs Correction' : 'Reviewed'}`,
+        message: `Your ${existing.period} progress report was updated: ${parsed.data.evaluatorFeedback || parsed.data.status}.`,
+        category: 'startup',
+      });
+    }
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'startup_report_reviewed',
+      entityType: 'startup_report',
+      entityId: id,
+      details: { status: parsed.data.status },
+    });
+    res.json({ report: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to review startup report', error);
   }
 });
 
@@ -1963,18 +2379,44 @@ app.patch('/api/visitors/:id/status', requireAuth, requireRoles(...SECURITY_ROLE
   try {
     const id = parseId(req.params.id);
     const status = String(req.body?.status || '');
+    const gate = String(req.body?.gate || 'Main Incubation Gate').trim().slice(0, 80);
     if (!id || !['approved', 'rejected', 'checked_in', 'checked_out', 'revoked'].includes(status)) {
       res.status(400).json({ error: 'Invalid visitor status.' });
       return;
     }
+    const [existing] = await db.select().from(visitors).where(eq(visitors.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Visitor not found.' });
+      return;
+    }
+    const isExpired = Boolean(existing.passExpiresAt && new Date(existing.passExpiresAt).getTime() < Date.now());
+    if (status === 'checked_in') {
+      if (isExpired) {
+        res.status(409).json({ error: 'Entry denied: this temporary visitor QR pass has expired.' });
+        return;
+      }
+      if (existing.status === 'checked_in') {
+        res.status(409).json({ error: 'Duplicate entry prevented: visitor is already checked in.' });
+        return;
+      }
+      if (existing.status === 'checked_out') {
+        res.status(409).json({ error: 'Pass already used: one-time visitor QR pass cannot be reused after exit.' });
+        return;
+      }
+      if (existing.status !== 'approved') {
+        res.status(409).json({ error: `Entry denied: visitor pass is ${existing.status.replace('_', ' ')} and must be approved first.` });
+        return;
+      }
+    }
+    if (status === 'checked_out' && existing.status !== 'checked_in') {
+      res.status(409).json({ error: 'Check-out prevented: visitor is not currently checked in.' });
+      return;
+    }
+
     const update: Partial<typeof visitors.$inferInsert> = { status };
     if (status === 'checked_in') update.checkInAt = new Date();
     if (status === 'checked_out') update.checkOutAt = new Date();
     const [updated] = await db.update(visitors).set(update).where(eq(visitors.id, id)).returning();
-    if (!updated) {
-      res.status(404).json({ error: 'Visitor not found.' });
-      return;
-    }
     if (updated.userId) {
       await createNotification({
         userId: updated.userId,
@@ -1989,6 +2431,7 @@ app.patch('/api/visitors/:id/status', requireAuth, requireRoles(...SECURITY_ROLE
       action: `visitor_${status}`,
       entityType: 'visitor',
       entityId: id,
+      details: { gate, passToken: existing.passToken },
     });
     res.json({ visitor: updated });
   } catch (error) {
@@ -2209,8 +2652,24 @@ app.patch('/api/assets/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (r
 // -------------------- Events --------------------
 app.get('/api/events', requireAuth, async (_req, res) => {
   try {
-    const rows = await db.select().from(events).orderBy(events.eventDate);
-    res.json({ events: rows });
+    const [rows, regs] = await Promise.all([
+      db.select().from(events).orderBy(events.eventDate),
+      db
+        .select({ eventId: eventRegistrations.eventId, isWaitlisted: eventRegistrations.isWaitlisted })
+        .from(eventRegistrations),
+    ]);
+    const counts = new Map<number, { registered: number; waitlisted: number }>();
+    for (const r of regs) {
+      const entry = counts.get(r.eventId) || { registered: 0, waitlisted: 0 };
+      if (r.isWaitlisted) entry.waitlisted += 1;
+      else entry.registered += 1;
+      counts.set(r.eventId, entry);
+    }
+    const enriched = rows.map((ev) => {
+      const c = counts.get(ev.id) || { registered: 0, waitlisted: 0 };
+      return { ...ev, registeredCount: c.registered, waitlistedCount: c.waitlisted };
+    });
+    res.json({ events: enriched });
   } catch (error) {
     handleDbError(res, 'Failed to load events', error);
   }
@@ -2225,7 +2684,16 @@ app.post('/api/events', requireAuth, requireRoles(...ADMIN_ROLES), async (req: A
       eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       eventTime: z.string().trim().min(2).max(30),
       venue: z.string().trim().min(2).max(140),
+      onlineLink: z.string().max(300).optional().default(''),
       capacity: z.number().int().min(1).default(100),
+      registrationOpenDate: z.string().max(20).optional().default(''),
+      registrationCloseDate: z.string().max(20).optional().default(''),
+      eligibility: z.string().max(240).optional().default('All AIF Members'),
+      teamSizeMin: z.number().int().min(1).optional().default(1),
+      teamSizeMax: z.number().int().min(1).optional().default(1),
+      terms: z.string().max(1500).optional().default(''),
+      contactDetails: z.string().max(200).optional().default('incubation@act.edu.in'),
+      imageUrl: z.string().max(2_000_000).optional().default('/src/assets/images/event_pitch_day_1798017279849.jpg'),
       isPublic: z.boolean().default(true),
     });
     const parsed = schema.safeParse(req.body);
@@ -2235,7 +2703,7 @@ app.post('/api/events', requireAuth, requireRoles(...ADMIN_ROLES), async (req: A
     }
     const [created] = await db
       .insert(events)
-      .values({ ...parsed.data, status: 'upcoming', imageUrl: '/src/assets/images/event_pitch_day_1798017279849.jpg' })
+      .values({ ...parsed.data, status: 'upcoming' })
       .returning();
     await logAudit({
       actorUserId: req.dbUser!.id,
@@ -2244,17 +2712,198 @@ app.post('/api/events', requireAuth, requireRoles(...ADMIN_ROLES), async (req: A
       entityType: 'event',
       entityId: created.id,
     });
+    await Promise.all([
+      createNotification({
+        targetRole: 'student',
+        title: `New ${created.category}: ${created.title}`,
+        message: `Scheduled for ${created.eventDate} at ${created.venue}. Register before seats fill.`,
+        category: 'event',
+      }),
+      createNotification({
+        targetRole: 'startup_founder',
+        title: `New ${created.category}: ${created.title}`,
+        message: `Scheduled for ${created.eventDate} at ${created.venue}. Open for AIF members.`,
+        category: 'event',
+      }),
+    ]);
     res.status(201).json({ event: created });
   } catch (error) {
     handleDbError(res, 'Failed to create event', error);
   }
 });
 
+app.patch('/api/events/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    const allowed: Partial<typeof events.$inferInsert> = {};
+    for (const k of [
+      'title',
+      'category',
+      'description',
+      'eventDate',
+      'eventTime',
+      'venue',
+      'onlineLink',
+      'registrationOpenDate',
+      'registrationCloseDate',
+      'eligibility',
+      'terms',
+      'contactDetails',
+      'status',
+      'imageUrl',
+    ] as const) {
+      if (typeof req.body?.[k] === 'string') (allowed as Record<string, unknown>)[k] = req.body[k];
+    }
+    if (typeof req.body?.capacity === 'number') allowed.capacity = req.body.capacity;
+    if (typeof req.body?.teamSizeMin === 'number') allowed.teamSizeMin = req.body.teamSizeMin;
+    if (typeof req.body?.teamSizeMax === 'number') allowed.teamSizeMax = req.body.teamSizeMax;
+    if (typeof req.body?.isPublic === 'boolean') allowed.isPublic = req.body.isPublic;
+    const [updated] = await db.update(events).set(allowed).where(eq(events.id, id)).returning();
+    res.json({ event: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to update event', error);
+  }
+});
+
+app.get('/api/events/:id/participants', requireAuth, requireRoles(...ADMIN_ROLES), async (req, res) => {
+  try {
+    const eventId = parseId(req.params.id);
+    if (!eventId) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    const rows = await db
+      .select({
+        id: eventRegistrations.id,
+        userId: eventRegistrations.userId,
+        fullName: users.fullName,
+        email: users.email,
+        phone: users.phone,
+        department: users.department,
+        category: users.category,
+        teamName: eventRegistrations.teamName,
+        status: eventRegistrations.status,
+        isWaitlisted: eventRegistrations.isWaitlisted,
+        certificateIssued: eventRegistrations.certificateIssued,
+        qrToken: eventRegistrations.qrToken,
+        createdAt: eventRegistrations.createdAt,
+      })
+      .from(eventRegistrations)
+      .innerJoin(users, eq(eventRegistrations.userId, users.id))
+      .where(eq(eventRegistrations.eventId, eventId))
+      .orderBy(desc(eventRegistrations.createdAt));
+    res.json({ participants: rows });
+  } catch (error) {
+    handleDbError(res, 'Failed to load event participants', error);
+  }
+});
+
+app.patch(
+  '/api/events/:id/participants/:regId',
+  requireAuth,
+  requireRoles(...ADMIN_ROLES),
+  async (req: AuthRequest, res) => {
+    try {
+      const eventId = parseId(req.params.id);
+      const regId = parseId(req.params.regId);
+      if (!eventId || !regId) {
+        res.status(400).json({ error: 'Invalid event or registration ID.' });
+        return;
+      }
+      const schema = z.object({
+        status: z.enum(['registered', 'waitlisted', 'attended', 'absent', 'cancelled']).optional(),
+        isWaitlisted: z.boolean().optional(),
+        certificateIssued: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid participant update payload.' });
+        return;
+      }
+      const [existing] = await db
+        .select()
+        .from(eventRegistrations)
+        .where(and(eq(eventRegistrations.id, regId), eq(eventRegistrations.eventId, eventId)))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Participant registration not found.' });
+        return;
+      }
+      const updates: Partial<typeof eventRegistrations.$inferInsert> = {};
+      if (parsed.data.status !== undefined) {
+        updates.status = parsed.data.status;
+        if (parsed.data.status === 'registered' || parsed.data.status === 'attended') {
+          updates.isWaitlisted = false;
+        }
+        if (parsed.data.status === 'waitlisted') {
+          updates.isWaitlisted = true;
+        }
+      }
+      if (parsed.data.isWaitlisted !== undefined) updates.isWaitlisted = parsed.data.isWaitlisted;
+      if (parsed.data.certificateIssued !== undefined) updates.certificateIssued = parsed.data.certificateIssued;
+
+      const [updated] = await db
+        .update(eventRegistrations)
+        .set(updates)
+        .where(eq(eventRegistrations.id, regId))
+        .returning();
+
+      const [evRow] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+      if (parsed.data.certificateIssued === true && !existing.certificateIssued) {
+        await createNotification({
+          userId: existing.userId,
+          title: 'Event Certificate Issued',
+          message: `Your participation certificate for ${evRow?.title || 'the AIF event'} has been issued.`,
+          category: 'event',
+        });
+      } else if (existing.isWaitlisted && updates.isWaitlisted === false) {
+        await createNotification({
+          userId: existing.userId,
+          title: 'Promoted from Event Waitlist',
+          message: `A seat opened up! Your registration for ${evRow?.title || 'the AIF event'} is now confirmed.`,
+          category: 'event',
+        });
+      }
+
+      await logAudit({
+        actorUserId: req.dbUser!.id,
+        actorEmail: req.dbUser!.email,
+        action: 'event_participant_updated',
+        entityType: 'event_registration',
+        entityId: regId,
+        details: { eventId, ...updates },
+      });
+
+      res.json({ participant: updated });
+    } catch (error) {
+      handleDbError(res, 'Failed to update event participant', error);
+    }
+  },
+);
+
 app.post('/api/events/:id/register', requireAuth, async (req: AuthRequest, res) => {
   try {
     const eventId = parseId(req.params.id);
     if (!eventId) {
       res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    const [eventRow] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+    if (!eventRow) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    if (eventRow.registrationOpenDate && today < eventRow.registrationOpenDate) {
+      res.status(400).json({ error: `Registration opens on ${eventRow.registrationOpenDate}.` });
+      return;
+    }
+    if (eventRow.registrationCloseDate && today > eventRow.registrationCloseDate) {
+      res.status(400).json({ error: 'Registration for this event has closed.' });
       return;
     }
     const [existing] = await db
@@ -2266,22 +2915,33 @@ app.post('/api/events/:id/register', requireAuth, async (req: AuthRequest, res) 
       res.json({ registration: existing, alreadyRegistered: true });
       return;
     }
+    const [regCount] = await db
+      .select({ value: count() })
+      .from(eventRegistrations)
+      .where(and(eq(eventRegistrations.eventId, eventId), eq(eventRegistrations.isWaitlisted, false)));
+    const isWaitlisted = Number(regCount?.value ?? 0) >= Number(eventRow.capacity || 100);
+    const teamName = typeof req.body?.teamName === 'string' ? req.body.teamName.trim().slice(0, 120) : '';
+
     const [created] = await db
       .insert(eventRegistrations)
       .values({
         eventId,
         userId: req.dbUser!.id,
-        status: 'registered',
+        teamName,
+        isWaitlisted,
+        status: isWaitlisted ? 'waitlisted' : 'registered',
         qrToken: generateQrToken('EVT'),
       })
       .returning();
     await createNotification({
       userId: req.dbUser!.id,
-      title: 'Event Registration Confirmed',
-      message: 'Your event QR pass is now available in your dashboard.',
+      title: isWaitlisted ? 'Added to Event Waitlist' : 'Event Registration Confirmed',
+      message: isWaitlisted
+        ? `${eventRow.title} is at capacity. You have been added to the waitlist.`
+        : `Your QR pass for ${eventRow.title} is now available in your dashboard.`,
       category: 'event',
     });
-    res.status(201).json({ registration: created });
+    res.status(201).json({ registration: created, waitlisted: isWaitlisted });
   } catch (error) {
     handleDbError(res, 'Failed to register for event', error);
   }
@@ -2568,18 +3228,566 @@ app.put('/api/admin/content/:key', requireAuth, requireRoles(...ADMIN_ROLES), as
   }
 });
 
+// -------------------- Agreements & Templates --------------------
+function populateTemplate(template: string, vars: Record<string, string>): string {
+  let out = template;
+  for (const [k, v] of Object.entries(vars)) {
+    out = out.replaceAll(`{{${k}}}`, v);
+  }
+  return out;
+}
+
+app.get('/api/agreement-templates', requireAuth, requireRoles(...COMMITTEE_ROLES), async (_req, res) => {
+  try {
+    await ensureInstitutionalSeed();
+    const rows = await db.select().from(agreementTemplates).orderBy(desc(agreementTemplates.updatedAt));
+    res.json({ templates: rows });
+  } catch (error) {
+    handleDbError(res, 'Failed to load agreement templates', error);
+  }
+});
+
+app.post('/api/agreement-templates', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      name: z.string().trim().min(3).max(160),
+      version: z.string().trim().min(1).max(30).default('1.0'),
+      bodyTemplate: z.string().trim().min(20),
+      isActive: z.boolean().default(true),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid agreement template details.' });
+      return;
+    }
+    const [created] = await db
+      .insert(agreementTemplates)
+      .values({ ...parsed.data, uploadedBy: req.dbUser!.id })
+      .returning();
+    res.status(201).json({ template: created });
+  } catch (error) {
+    handleDbError(res, 'Failed to create agreement template', error);
+  }
+});
+
+app.put('/api/agreement-templates/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid template ID.' });
+      return;
+    }
+    const schema = z.object({
+      name: z.string().trim().min(3).max(160).optional(),
+      version: z.string().trim().min(1).max(30).optional(),
+      bodyTemplate: z.string().trim().min(20).optional(),
+      isActive: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid template update.' });
+      return;
+    }
+    const [updated] = await db
+      .update(agreementTemplates)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(agreementTemplates.id, id))
+      .returning();
+    res.json({ template: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to update agreement template', error);
+  }
+});
+
+app.get('/api/agreements', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const admin = isAdmin(req);
+    const evaluator = isEvaluator(req);
+    const rows = await db
+      .select({
+        id: agreements.id,
+        agreementCode: agreements.agreementCode,
+        applicationId: agreements.applicationId,
+        applicationCode: startupApplications.applicationCode,
+        assignedEvaluatorId: startupApplications.assignedEvaluatorId,
+        startupId: agreements.startupId,
+        userId: agreements.userId,
+        founderName: users.fullName,
+        founderEmail: users.email,
+        templateId: agreements.templateId,
+        templateVersion: agreements.templateVersion,
+        title: agreements.title,
+        populatedBody: agreements.populatedBody,
+        status: agreements.status,
+        signerName: agreements.signerName,
+        signerEmail: agreements.signerEmail,
+        signatureMethod: agreements.signatureMethod,
+        signatureEvidence: agreements.signatureEvidence,
+        verifiedBy: agreements.verifiedBy,
+        verifiedAt: agreements.verifiedAt,
+        approvedBy: agreements.approvedBy,
+        approvedAt: agreements.approvedAt,
+        signedAt: agreements.signedAt,
+        createdAt: agreements.createdAt,
+        updatedAt: agreements.updatedAt,
+      })
+      .from(agreements)
+      .innerJoin(startupApplications, eq(agreements.applicationId, startupApplications.id))
+      .innerJoin(users, eq(agreements.userId, users.id))
+      .orderBy(desc(agreements.createdAt));
+
+    if (admin) {
+      res.json({ agreements: rows });
+      return;
+    }
+    if (evaluator) {
+      res.json({ agreements: rows.filter((r) => r.assignedEvaluatorId === req.dbUser!.id) });
+      return;
+    }
+    res.json({ agreements: rows.filter((r) => r.userId === req.dbUser!.id) });
+  } catch (error) {
+    handleDbError(res, 'Failed to load agreements', error);
+  }
+});
+
+app.post('/api/agreements/generate', requireAuth, requireRoles(...COMMITTEE_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      applicationId: z.number().int().positive(),
+      templateId: z.number().int().positive().optional(),
+      status: z.enum(['preview', 'pending_signature']).optional().default('pending_signature'),
+      title: z.string().trim().max(200).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid agreement generation request.' });
+      return;
+    }
+
+    const [appRow] = await db
+      .select({
+        app: startupApplications,
+        applicantName: users.fullName,
+        applicantEmail: users.email,
+      })
+      .from(startupApplications)
+      .innerJoin(users, eq(startupApplications.userId, users.id))
+      .where(eq(startupApplications.id, parsed.data.applicationId))
+      .limit(1);
+
+    if (!appRow) {
+      res.status(404).json({ error: 'Startup application not found.' });
+      return;
+    }
+    if (!isAdmin(req) && appRow.app.assignedEvaluatorId !== req.dbUser!.id) {
+      res.status(403).json({ error: 'Not authorized to generate agreements for this application.' });
+      return;
+    }
+
+    const templateRow = parsed.data.templateId
+      ? (await db.select().from(agreementTemplates).where(eq(agreementTemplates.id, parsed.data.templateId)).limit(1))[0]
+      : (await db.select().from(agreementTemplates).where(eq(agreementTemplates.isActive, true)).orderBy(desc(agreementTemplates.id)).limit(1))[0];
+
+    if (!templateRow) {
+      res.status(400).json({ error: 'No active agreement template found. Please add one in Templates.' });
+      return;
+    }
+
+    const s1 = appRow.app.step1Details || {};
+    const populatedBody = populateTemplate(templateRow.bodyTemplate, {
+      startup_name: String(s1['startupName'] || appRow.app.applicationCode),
+      founder_name: appRow.applicantName,
+      email: appRow.applicantEmail,
+      domain: String(s1['domain'] || 'Technology'),
+      application_code: appRow.app.applicationCode,
+      pan_masked: appRow.app.panNumberMasked || 'Not Provided',
+      date: new Date().toISOString().slice(0, 10),
+      location: String(s1['location'] || 'Chennai, Tamil Nadu'),
+      team_size: String(s1['teamSize'] || 1),
+    });
+
+    const agreementCode = generateRefCode('AIF-AGR');
+    const [created] = await db
+      .insert(agreements)
+      .values({
+        agreementCode,
+        applicationId: appRow.app.id,
+        userId: appRow.app.userId,
+        templateId: templateRow.id,
+        templateVersion: templateRow.version,
+        title: parsed.data.title || `${templateRow.name} — ${String(s1['startupName'] || appRow.app.applicationCode)}`,
+        populatedBody,
+        status: parsed.data.status,
+      })
+      .returning();
+
+    if (parsed.data.status === 'pending_signature') {
+      await db
+        .update(startupApplications)
+        .set({ status: 'agreement_pending', updatedAt: new Date() })
+        .where(eq(startupApplications.id, appRow.app.id));
+      await createNotification({
+        userId: appRow.app.userId,
+        title: 'Incubation Agreement Ready for Signature',
+        message: `Agreement ${agreementCode} has been generated for ${appRow.app.applicationCode}. Please review and sign it from your dashboard.`,
+        category: 'agreement',
+      });
+    }
+
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'agreement_generated',
+      entityType: 'agreement',
+      entityId: created.id,
+      details: { applicationCode: appRow.app.applicationCode, status: parsed.data.status },
+    });
+
+    res.status(201).json({ agreement: created });
+  } catch (error) {
+    handleDbError(res, 'Failed to generate agreement', error);
+  }
+});
+
+// Strict rule: NEVER mark an agreement as signed without non-empty signatureEvidence
+app.post('/api/agreements/:id/sign', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid agreement ID.' });
+      return;
+    }
+    const schema = z.object({
+      signerName: z.string().trim().min(2, 'Signer full name is required.').max(140),
+      signerEmail: z.string().trim().email().max(180).optional(),
+      signatureMethod: z.enum(['electronic', 'hardcopy_upload']),
+      signatureEvidence: z.string().trim().min(3, 'Signature evidence or signed copy is required.'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Valid signature evidence is required.' });
+      return;
+    }
+
+    const [existing] = await db.select().from(agreements).where(eq(agreements.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Agreement not found.' });
+      return;
+    }
+    if (existing.userId !== req.dbUser!.id && !isAdmin(req)) {
+      res.status(403).json({ error: 'Only the applicant or an authorized administrator may sign this agreement.' });
+      return;
+    }
+
+    const [updated] = await db
+      .update(agreements)
+      .set({
+        status: 'signed',
+        signerName: parsed.data.signerName,
+        signerEmail: parsed.data.signerEmail || req.dbUser!.email,
+        signatureMethod: parsed.data.signatureMethod,
+        signatureEvidence: parsed.data.signatureEvidence,
+        signedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(agreements.id, id))
+      .returning();
+
+    await db
+      .update(startupApplications)
+      .set({ status: 'agreement_signed', updatedAt: new Date() })
+      .where(eq(startupApplications.id, existing.applicationId));
+
+    await createNotification({
+      targetRole: 'incubation_manager',
+      title: 'Agreement Signed',
+      message: `${parsed.data.signerName} signed agreement ${existing.agreementCode} (${parsed.data.signatureMethod}).`,
+      category: 'agreement',
+    });
+
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'agreement_signed',
+      entityType: 'agreement',
+      entityId: id,
+      details: { signatureMethod: parsed.data.signatureMethod, signerName: parsed.data.signerName },
+    });
+
+    res.json({ agreement: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to sign agreement', error);
+  }
+});
+
+app.patch('/api/agreements/:id/approve', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    const onboardStartup = Boolean(req.body?.onboardStartup);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid agreement ID.' });
+      return;
+    }
+    const [existing] = await db.select().from(agreements).where(eq(agreements.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Agreement not found.' });
+      return;
+    }
+    if (existing.status !== 'signed' || !existing.signatureEvidence?.trim()) {
+      res.status(400).json({ error: 'Agreement cannot be approved before verified signing evidence is submitted.' });
+      return;
+    }
+
+    const [updated] = await db
+      .update(agreements)
+      .set({
+        verifiedBy: req.dbUser!.id,
+        verifiedAt: new Date(),
+        approvedBy: req.dbUser!.id,
+        approvedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(agreements.id, id))
+      .returning();
+
+    let createdStartup = null;
+    if (onboardStartup) {
+      const [appRow] = await db
+        .select()
+        .from(startupApplications)
+        .where(eq(startupApplications.id, existing.applicationId))
+        .limit(1);
+      if (appRow) {
+        const s1 = appRow.step1Details || {};
+        const [st] = await db
+          .insert(startups)
+          .values({
+            founderUserId: appRow.userId,
+            name: String(s1['startupName'] || appRow.applicationCode),
+            domain: String(s1['domain'] || 'DeepTech'),
+            stage: 'pre_incubation',
+            teamSize: Number(s1['teamSize'] || 1) || 1,
+            registrationStatus: String(s1['registrationStatus'] || 'Pre-Incorporation'),
+            location: String(s1['location'] || 'Chennai, Tamil Nadu'),
+            website: String(s1['website'] || ''),
+            description: String(s1['description'] || 'Onboarded via signed AIF incubation agreement.'),
+            incubationYear: new Date().getFullYear(),
+            approvalStatus: 'approved',
+            isActive: true,
+            isPublic: false,
+          })
+          .returning();
+        createdStartup = st;
+        await db
+          .update(agreements)
+          .set({ startupId: st.id })
+          .where(eq(agreements.id, id));
+        await db
+          .update(startupApplications)
+          .set({ status: 'approved', decidedBy: req.dbUser!.id, decidedAt: new Date(), updatedAt: new Date() })
+          .where(eq(startupApplications.id, appRow.id));
+        await db
+          .insert(userRoles)
+          .values({ userId: appRow.userId, role: 'startup_founder', assignedBy: req.dbUser!.id })
+          .onConflictDoNothing();
+      }
+    }
+
+    await createNotification({
+      userId: existing.userId,
+      title: 'Agreement Approved',
+      message: onboardStartup
+        ? `Agreement ${existing.agreementCode} is approved and your startup is now officially onboarded.`
+        : `Agreement ${existing.agreementCode} has been verified and approved by AIF Administration.`,
+      category: 'agreement',
+    });
+
+    await logAudit({
+      actorUserId: req.dbUser!.id,
+      actorEmail: req.dbUser!.email,
+      action: 'agreement_approved',
+      entityType: 'agreement',
+      entityId: id,
+      details: { onboardStartup },
+    });
+
+    res.json({ agreement: updated, startup: createdStartup });
+  } catch (error) {
+    handleDbError(res, 'Failed to approve agreement', error);
+  }
+});
+
+// -------------------- Gallery Management --------------------
+app.get('/api/gallery', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const rows = isAdmin(req)
+      ? await db.select().from(galleryItems).orderBy(asc(galleryItems.sortOrder), desc(galleryItems.id))
+      : await db
+          .select()
+          .from(galleryItems)
+          .where(eq(galleryItems.isActive, true))
+          .orderBy(asc(galleryItems.sortOrder), desc(galleryItems.id));
+    res.json({ items: rows });
+  } catch (error) {
+    handleDbError(res, 'Failed to load gallery items', error);
+  }
+});
+
+app.post('/api/gallery', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      title: z.string().trim().min(2).max(160),
+      caption: z.string().max(400).optional().default(''),
+      category: z.string().max(60).optional().default('Events'),
+      imageUrl: z.string().trim().min(5).max(2_500_000),
+      eventDate: z.string().max(30).optional().default(''),
+      sortOrder: z.number().int().optional().default(0),
+      isActive: z.boolean().optional().default(true),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid gallery item fields.' });
+      return;
+    }
+    const [created] = await db.insert(galleryItems).values(parsed.data).returning();
+    res.status(201).json({ item: created });
+  } catch (error) {
+    handleDbError(res, 'Failed to add gallery item', error);
+  }
+});
+
+app.patch('/api/gallery/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid gallery ID.' });
+      return;
+    }
+    const allowed: Partial<typeof galleryItems.$inferInsert> = {};
+    if (typeof req.body?.title === 'string') allowed.title = req.body.title;
+    if (typeof req.body?.caption === 'string') allowed.caption = req.body.caption;
+    if (typeof req.body?.category === 'string') allowed.category = req.body.category;
+    if (typeof req.body?.eventDate === 'string') allowed.eventDate = req.body.eventDate;
+    if (typeof req.body?.imageUrl === 'string') allowed.imageUrl = req.body.imageUrl;
+    if (typeof req.body?.sortOrder === 'number') allowed.sortOrder = req.body.sortOrder;
+    if (typeof req.body?.isActive === 'boolean') allowed.isActive = req.body.isActive;
+    const [updated] = await db.update(galleryItems).set(allowed).where(eq(galleryItems.id, id)).returning();
+    res.json({ item: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to update gallery item', error);
+  }
+});
+
+app.delete('/api/gallery/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid gallery ID.' });
+      return;
+    }
+    await db.delete(galleryItems).where(eq(galleryItems.id, id));
+    res.json({ ok: true });
+  } catch (error) {
+    handleDbError(res, 'Failed to delete gallery item', error);
+  }
+});
+
+// -------------------- Announcements & Resources --------------------
+app.get('/api/announcements', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const rows = isAdmin(req)
+      ? await db.select().from(announcementsResources).orderBy(desc(announcementsResources.createdAt))
+      : await db
+          .select()
+          .from(announcementsResources)
+          .where(eq(announcementsResources.isPublished, true))
+          .orderBy(desc(announcementsResources.createdAt));
+    res.json({ items: rows });
+  } catch (error) {
+    handleDbError(res, 'Failed to load announcements', error);
+  }
+});
+
+app.post('/api/announcements', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      title: z.string().trim().min(2).max(180),
+      category: z
+        .enum(['instruction', 'guideline', 'procedure', 'rules', 'document_req', 'competition', 'training', 'resource'])
+        .default('guideline'),
+      body: z.string().trim().min(5),
+      fileName: z.string().max(180).optional().default(''),
+      fileUrl: z.string().max(2_500_000).optional().default(''),
+      targetAudience: z.enum(['all', 'students', 'startups', 'mentors', 'evaluators']).default('all'),
+      isPublished: z.boolean().default(true),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid announcement fields.' });
+      return;
+    }
+    const [created] = await db
+      .insert(announcementsResources)
+      .values({ ...parsed.data, createdBy: req.dbUser!.id })
+      .returning();
+    res.status(201).json({ item: created });
+  } catch (error) {
+    handleDbError(res, 'Failed to create announcement', error);
+  }
+});
+
+app.patch('/api/announcements/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid announcement ID.' });
+      return;
+    }
+    const allowed: Partial<typeof announcementsResources.$inferInsert> = {};
+    for (const k of ['title', 'category', 'body', 'fileName', 'fileUrl', 'targetAudience'] as const) {
+      if (typeof req.body?.[k] === 'string') (allowed as Record<string, unknown>)[k] = req.body[k];
+    }
+    if (typeof req.body?.isPublished === 'boolean') allowed.isPublished = req.body.isPublished;
+    const [updated] = await db
+      .update(announcementsResources)
+      .set(allowed)
+      .where(eq(announcementsResources.id, id))
+      .returning();
+    res.json({ item: updated });
+  } catch (error) {
+    handleDbError(res, 'Failed to update announcement', error);
+  }
+});
+
+app.delete('/api/announcements/:id', requireAuth, requireRoles(...ADMIN_ROLES), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid announcement ID.' });
+      return;
+    }
+    await db.delete(announcementsResources).where(eq(announcementsResources.id, id));
+    res.json({ ok: true });
+  } catch (error) {
+    handleDbError(res, 'Failed to delete announcement', error);
+  }
+});
+
 app.get('/api/reports/summary', requireAuth, requireRoles(...ADMIN_ROLES), async (_req, res) => {
   try {
-    const [regs, allUsers, allStartups, allVisits, allApps, allFinance, allEvents, allLogs] = await Promise.all([
-      db.select().from(registrations).orderBy(desc(registrations.createdAt)),
-      db.select().from(users).orderBy(desc(users.createdAt)),
-      db.select().from(startups).orderBy(desc(startups.createdAt)),
-      db.select().from(visitors).orderBy(desc(visitors.createdAt)),
-      db.select().from(startupApplications).orderBy(desc(startupApplications.createdAt)),
-      db.select().from(financeRecords).orderBy(desc(financeRecords.createdAt)),
-      db.select().from(events).orderBy(desc(events.eventDate)),
-      db.select().from(entryExitLogs).orderBy(desc(entryExitLogs.entryTime)).limit(200),
-    ]);
+    const [regs, allUsers, allStartups, allVisits, allApps, allFinance, allEvents, allLogs, allAgreements, allReports] =
+      await Promise.all([
+        db.select().from(registrations).orderBy(desc(registrations.createdAt)),
+        db.select().from(users).orderBy(desc(users.createdAt)),
+        db.select().from(startups).orderBy(desc(startups.createdAt)),
+        db.select().from(visitors).orderBy(desc(visitors.createdAt)),
+        db.select().from(startupApplications).orderBy(desc(startupApplications.createdAt)),
+        db.select().from(financeRecords).orderBy(desc(financeRecords.createdAt)),
+        db.select().from(events).orderBy(desc(events.eventDate)),
+        db.select().from(entryExitLogs).orderBy(desc(entryExitLogs.entryTime)).limit(200),
+        db.select().from(agreements).orderBy(desc(agreements.createdAt)),
+        db.select().from(startupReports).orderBy(desc(startupReports.createdAt)),
+      ]);
     res.json({
       registrations: regs,
       users: allUsers.map((u) => ({
@@ -2597,6 +3805,8 @@ app.get('/api/reports/summary', requireAuth, requireRoles(...ADMIN_ROLES), async
       finance: allFinance,
       events: allEvents,
       entryExitLogs: allLogs,
+      agreements: allAgreements,
+      startupReports: allReports,
     });
   } catch (error) {
     handleDbError(res, 'Failed to load analytics reports', error);

@@ -49,6 +49,8 @@ interface VerifiedVisitorPass {
   expectedTime: string;
   status: string;
   passToken: string;
+  passExpiresAt?: string | null;
+  isExpired?: boolean;
   groupSize: number;
 }
 
@@ -474,14 +476,14 @@ export function LoginPortal({
         {/* RIGHT: Category Registration Hub + Scan Visitor QR Card */}
         <section className="lg:col-span-7 space-y-6">
           {/* Highlighted Visitor QR Scanner Card directly inside User Portal */}
-          <div className="bg-navy-950 text-white rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5 shadow-md border-l-4 border-emerald-400">
+          <div className="bg-navy-900 text-white rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5 shadow-md border-l-4 border-gold-400">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-emerald-400 text-xs font-semibold">
-                <QrCode className="w-4 h-4" />
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface text-agni-red-600 text-[11px] font-bold">
+                <QrCode className="w-3.5 h-3.5" />
                 Gate &amp; Reception Verification
               </div>
               <h2 className="font-display text-xl font-bold">Scan Visitor QR Pass</h2>
-              <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+              <p className="text-xs text-white/90 max-w-md leading-relaxed">
                 Verify pre-registered visitor passes instantaneously with your camera or pass token. Authorized security staff can check visitors in and out directly.
               </p>
             </div>
@@ -650,11 +652,11 @@ export function LoginPortal({
                       </p>
                     </div>
                     <span
-                      className={`text-xs font-bold px-2.5 py-1 rounded-md bg-surface border border-hairline ${statusColorClass(
-                        verifiedPass.status,
-                      )}`}
+                      className={`text-xs font-bold px-2.5 py-1 rounded-md bg-surface border border-hairline ${
+                        verifiedPass.isExpired ? 'text-red-700' : statusColorClass(verifiedPass.status)
+                      }`}
                     >
-                      {humanize(verifiedPass.status)}
+                      {verifiedPass.isExpired ? 'Expired' : humanize(verifiedPass.status)}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary pt-2 border-t border-hairline">
@@ -667,7 +669,7 @@ export function LoginPortal({
                     <div className="grid grid-cols-2 gap-2.5 pt-2">
                       <button
                         type="button"
-                        disabled={verifiedPass.status !== 'approved'}
+                        disabled={verifiedPass.status !== 'approved' || Boolean(verifiedPass.isExpired)}
                         onClick={() => handleVisitorCheckAction('checked_in')}
                         className="py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-40 cursor-pointer"
                       >

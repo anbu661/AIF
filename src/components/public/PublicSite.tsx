@@ -28,6 +28,7 @@ export type PublicPageKey =
   | 'facilities'
   | 'programs'
   | 'startups'
+  | 'gallery'
   | 'mentors'
   | 'partners'
   | 'contact';
@@ -187,6 +188,7 @@ export function PublicSite({
     { key: 'facilities', label: 'Facilities' },
     { key: 'programs', label: 'Programs' },
     { key: 'startups', label: 'Startups' },
+    { key: 'gallery', label: 'Gallery' },
     { key: 'contact', label: 'Contact' },
   ];
 
@@ -198,8 +200,26 @@ export function PublicSite({
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
+      {/* ACT-style Institutional Top Bar — Blue + Yellow + Red highlight */}
+      <div className="bg-navy-900 text-white border-b-2 border-gold-400">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className="font-semibold text-gold-400">
+              Agni College of Technology (Autonomous)
+            </span>
+            <span className="hidden sm:inline text-white/60">|</span>
+            <span className="text-white/95">
+              A Section 8 Company under Companies Act, 2013
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-surface text-agni-red-600 font-bold tracking-tight whitespace-nowrap">
+            ★ Admissions &amp; Incubation Open 2026–27
+          </span>
+        </div>
+      </div>
+
       {/* Clean 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur border-b border-hairline">
+      <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur border-b border-hairline shadow-sm">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
           <button
             onClick={() => handleNav('home')}
@@ -209,11 +229,16 @@ export function PublicSite({
               src={AIF_LOGO_PATH}
               alt="Agni Incubation Foundation"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 object-contain"
+              className="w-9 h-9 object-contain"
             />
-            <span className="font-display text-base sm:text-lg font-bold tracking-tight text-navy-900 whitespace-nowrap shrink-0">
-              Agni Incubation Foundation
-            </span>
+            <div className="leading-tight">
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-navy-900 block whitespace-nowrap shrink-0">
+                Agni Incubation Foundation
+              </span>
+              <span className="hidden sm:block text-[10px] font-bold text-agni-red-600 tracking-wide">
+                Agni College of Technology · Chennai
+              </span>
+            </div>
           </button>
 
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-ink-secondary">
@@ -307,27 +332,28 @@ export function PublicSite({
       <main className="flex-1">
         {activePage === 'home' && (
           <div>
-            {/* Full-Bleed Architectural Dark-Navy Hero matching reference */}
-            <section className="relative bg-navy-950 overflow-hidden">
+            {/* Full-Bleed Architectural Agni-Blue Hero (No Black Backgrounds) */}
+            <section className="relative bg-navy-900 overflow-hidden">
               <div className="absolute inset-0">
                 <SmartImage
                   src={HERO_IMG}
                   alt="Agni Incubation Foundation Campus"
                   className="w-full h-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#071426]/95 via-[#0B1F3A]/82 to-[#0B1F3A]/45" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#164473]/95 via-[#1E5086]/85 to-[#1E5086]/45" />
               </div>
 
               <div className="relative max-w-7xl mx-auto px-5 sm:px-8 pt-16 pb-28 sm:pt-24 sm:pb-32">
                 <div className="max-w-2xl">
-                  <p className="text-sm font-medium text-gold-400 mb-3">
-                    {heroCms?.subtitle || 'Agni College of Technology · Chennai'}
+                  <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-agni-red-600 bg-surface/95 px-3 py-1 rounded-full shadow-sm mb-4">
+                    <span>●</span>
+                    <span>{heroCms?.subtitle || 'Agni College of Technology · Chennai'}</span>
                   </p>
                   <h1 className="font-display text-4xl sm:text-5xl lg:text-[58px] font-bold tracking-tight leading-[1.06] text-white headline-balance">
                     Agni Incubation{' '}
                     <span className="text-gold-400 block sm:inline">Foundation</span>
                   </h1>
-                  <p className="mt-4 text-lg sm:text-xl font-semibold text-white/95 tracking-wide">
+                  <p className="mt-4 text-lg sm:text-xl font-semibold text-white tracking-wide">
                     {heroCms?.title || 'Innovate · Incubate · Grow'}
                   </p>
                   <p className="mt-4 text-base text-slate-200 leading-relaxed max-w-xl">
@@ -415,11 +441,11 @@ export function PublicSite({
             {/* Centered Our Focus Areas with Gold Flanked Dividers */}
             <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-20">
               <div className="flex items-center justify-center gap-5 mb-10">
-                <div className="hidden sm:block h-px w-24 bg-gradient-to-r from-transparent to-gold-500/70" />
+                <div className="hidden sm:block h-0.5 w-24 bg-gradient-to-r from-transparent to-gold-400" />
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 text-center">
-                  Our Focus Areas
+                  Our <span className="text-agni-red-600">Focus</span> Areas
                 </h2>
-                <div className="hidden sm:block h-px w-24 bg-gradient-to-l from-transparent to-gold-500/70" />
+                <div className="hidden sm:block h-0.5 w-24 bg-gradient-to-l from-transparent to-gold-400" />
               </div>
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -521,31 +547,118 @@ export function PublicSite({
               </div>
 
               <div className="grid md:grid-cols-2 gap-6">
-                {data.startups.slice(0, 4).map((st) => (
+                {data.startups.slice(0, 6).map((st) => (
                   <div
                     key={st.id}
-                    className="bg-surface border border-hairline rounded-2xl p-6 flex flex-col justify-between"
+                    className="bg-surface border border-hairline rounded-2xl p-6 flex flex-col justify-between hover:shadow-md hover:border-royal-500/40 transition-all"
                   >
                     <div>
-                      <p className="text-xs text-ink-muted">
-                        {st.domain} · {STAGE_LABELS[st.stage] || st.stage} · Team of {st.teamSize}
-                      </p>
-                      <h3 className="mt-1.5 font-display text-lg font-semibold text-navy-900">
-                        {st.name}
-                      </h3>
-                      <p className="mt-2 text-sm text-ink-secondary leading-relaxed">
+                      <div className="flex items-start gap-4">
+                        <div className="w-12 h-12 rounded-xl bg-royal-50 border border-hairline flex items-center justify-center overflow-hidden shrink-0">
+                          {st.logoUrl ? (
+                            <SmartImage
+                              src={st.logoUrl}
+                              alt={`${st.name} logo`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="font-display text-lg font-bold text-royal-600">
+                              {st.name.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                            <span className="font-medium text-royal-600">{st.domain}</span>
+                            <span>·</span>
+                            <span>{STAGE_LABELS[st.stage] || st.stage}</span>
+                            {st.incubationYear && (
+                              <>
+                                <span>·</span>
+                                <span className="font-semibold text-navy-900 tabular-nums">
+                                  Batch {st.incubationYear}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <h3 className="mt-1 font-display text-lg font-semibold text-navy-900 truncate">
+                            {st.name}
+                          </h3>
+                          {st.founderNames && (
+                            <p className="text-xs text-ink-secondary mt-0.5 truncate">
+                              Founders: {st.founderNames}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <p className="mt-3 text-sm text-ink-secondary leading-relaxed">
                         {st.description}
                       </p>
                     </div>
-                    {st.achievements && (
-                      <p className="mt-4 pt-3 border-t border-hairline text-xs text-emerald-700 font-medium">
-                        {st.achievements}
-                      </p>
-                    )}
+                    <div className="mt-4 pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-ink-muted">Team of {st.teamSize}</span>
+                      {st.achievements && (
+                        <span className="text-emerald-700 font-medium">{st.achievements}</span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             </section>
+
+            {/* Auto-Scrolling Event & Campus Photo Gallery */}
+            {data.gallery && data.gallery.length > 0 && (
+              <section className="py-16 lg:py-20 bg-canvas border-t border-hairline overflow-hidden">
+                <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                  <div>
+                    <p className="text-sm font-medium text-royal-600 mb-1.5">Campus & Activities</p>
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">
+                      Events, Labs & Incubation Moments
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => handleNav('gallery')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-royal-600 hover:text-navy-900 whitespace-nowrap"
+                  >
+                    View full gallery
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="aif-marquee-wrapper overflow-hidden">
+                  <div className="aif-marquee-track gap-5 px-5">
+                    {[...data.gallery, ...data.gallery].map((item, idx) => (
+                      <div
+                        key={`${item.id}-${idx}`}
+                        className="w-[300px] sm:w-[340px] shrink-0 bg-surface border border-hairline rounded-2xl overflow-hidden shadow-sm"
+                      >
+                        <div className="aspect-[16/10] bg-surface-muted overflow-hidden">
+                          <SmartImage
+                            src={item.imageUrl}
+                            alt={item.title}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="p-4">
+                          <p className="text-[11px] font-medium text-royal-600">
+                            {item.category}
+                            {item.eventDate ? ` · ${formatDate(item.eventDate)}` : ''}
+                          </p>
+                          <h3 className="mt-1 font-display text-sm font-semibold text-navy-900 truncate">
+                            {item.title}
+                          </h3>
+                          {item.caption && (
+                            <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
+                              {item.caption}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* Mentors, Partners & Events */}
             <section className="bg-surface border-y border-hairline py-16 lg:py-20">
@@ -638,26 +751,28 @@ export function PublicSite({
 
             {/* Closing CTA Strip */}
             <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16">
-              <div className="bg-navy-900 text-white rounded-2xl p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+              <div className="bg-navy-900 text-white rounded-2xl border-t-4 border-gold-400 p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-md">
                 <div className="max-w-2xl">
-                  <p className="text-sm font-medium text-gold-400 mb-2">Join the Ecosystem</p>
+                  <p className="inline-block text-xs font-bold text-agni-red-600 bg-surface px-2.5 py-0.5 rounded mb-3">
+                    Join the Ecosystem
+                  </p>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight headline-balance">
                     One central identity across incubation, mentoring, events, and campus QR access.
                   </h2>
-                  <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
+                  <p className="mt-3 text-sm sm:text-base text-white/90 leading-relaxed">
                     Choose your registration category or submit a five-step startup incubation application directly online.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3 shrink-0">
                   <button
                     onClick={() => onOpenRegister()}
-                    className="px-6 py-3 text-sm font-semibold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-6 py-3 text-sm font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     Register With AIF
                   </button>
                   <button
                     onClick={currentUser ? onOpenPortal : onSignIn}
-                    className="px-5 py-3 text-sm font-medium text-white border border-white/25 hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-5 py-3 text-sm font-semibold text-white border border-white/40 hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {currentUser ? 'Open Portal' : 'Member Login'}
                   </button>
@@ -669,7 +784,7 @@ export function PublicSite({
 
         {activePage === 'about' && (
           <section className="max-w-7xl mx-auto px-5 sm:px-8 py-14">
-            <p className="text-sm font-medium text-royal-600 mb-2">About AIF</p>
+            <p className="text-sm font-bold text-agni-red-600 mb-2">About AIF</p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-navy-900 tracking-tight headline-balance max-w-3xl">
               Institutional foundation for applied innovation and venture creation
             </h1>
@@ -834,27 +949,84 @@ export function PublicSite({
             <div className="grid md:grid-cols-2 gap-6">
               {filteredStartups.map((st) => (
                 <div key={st.id} className="bg-surface border border-hairline rounded-2xl p-6">
-                  <p className="text-xs text-ink-muted">
-                    {st.domain} · {STAGE_LABELS[st.stage] || st.stage} · {st.registrationStatus}
-                  </p>
-                  <h2 className="mt-1.5 font-display text-xl font-semibold text-navy-900">{st.name}</h2>
-                  <p className="mt-2.5 text-sm text-ink-secondary leading-relaxed">{st.description}</p>
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-royal-50 border border-hairline flex items-center justify-center overflow-hidden shrink-0">
+                      {st.logoUrl ? (
+                        <SmartImage src={st.logoUrl} alt={`${st.name} logo`} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-display text-lg font-bold text-royal-600">
+                          {st.name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-ink-muted">
+                        {st.domain} · {STAGE_LABELS[st.stage] || st.stage}
+                        {st.incubationYear ? ` · Incubated ${st.incubationYear}` : ''}
+                      </p>
+                      <h2 className="mt-1 font-display text-xl font-semibold text-navy-900">{st.name}</h2>
+                      {st.founderNames && (
+                        <p className="text-xs text-ink-secondary mt-0.5">Founders: {st.founderNames}</p>
+                      )}
+                    </div>
+                  </div>
+                  <p className="mt-3 text-sm text-ink-secondary leading-relaxed">{st.description}</p>
                   {st.productDetails && (
                     <p className="mt-3 text-sm text-ink">
                       <span className="font-medium text-navy-900">Product: </span>
                       {st.productDetails}
                     </p>
                   )}
-                  {st.achievements && (
-                    <p className="mt-3 pt-3 border-t border-hairline text-xs font-medium text-emerald-700">
-                      {st.achievements}
-                    </p>
-                  )}
+                  <div className="mt-3 pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-ink-muted">{st.registrationStatus} · Team of {st.teamSize}</span>
+                    {st.achievements && (
+                      <span className="font-medium text-emerald-700">{st.achievements}</span>
+                    )}
+                  </div>
                 </div>
               ))}
               {filteredStartups.length === 0 && (
                 <p className="text-sm text-ink-muted col-span-2 py-12 text-center bg-surface border border-hairline rounded-2xl">
                   No startups match your current filter.
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {activePage === 'gallery' && (
+          <section className="max-w-7xl mx-auto px-5 sm:px-8 py-14">
+            <p className="text-sm font-medium text-royal-600 mb-2">Photo Gallery</p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-navy-900 tracking-tight mb-3">
+              Events, Prototyping Labs & Demo Days
+            </h1>
+            <p className="text-sm text-ink-secondary max-w-2xl mb-10">
+              Highlights from hackathons, industry workshops, startup pitch days, and campus innovation labs managed by Agni Incubation Foundation.
+            </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {(data.gallery || []).map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-surface border border-hairline rounded-2xl overflow-hidden flex flex-col hover:shadow-md transition-shadow"
+                >
+                  <div className="aspect-[16/10] bg-surface-muted overflow-hidden">
+                    <SmartImage src={item.imageUrl} alt={item.title} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="p-5 flex-1 flex flex-col">
+                    <p className="text-xs font-medium text-royal-600">
+                      {item.category}
+                      {item.eventDate ? ` · ${formatDate(item.eventDate)}` : ''}
+                    </p>
+                    <h2 className="mt-1.5 font-display text-base font-semibold text-navy-900">{item.title}</h2>
+                    {item.caption && (
+                      <p className="mt-2 text-sm text-ink-secondary leading-relaxed flex-1">{item.caption}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {(!data.gallery || data.gallery.length === 0) && (
+                <p className="text-sm text-ink-muted col-span-3 py-12 text-center bg-surface border border-hairline rounded-2xl">
+                  Gallery photos will appear here once published by AIF Administration.
                 </p>
               )}
             </div>
@@ -1001,43 +1173,43 @@ export function PublicSite({
         )}
       </main>
 
-      <footer className="bg-navy-950 text-slate-300 border-t border-navy-800">
+      <footer className="bg-navy-900 text-white border-t-4 border-gold-400">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 py-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
           <div>
-            <p className="font-display font-bold text-white text-base">Agni Incubation Foundation</p>
-            <p className="mt-2 text-xs text-slate-400 leading-relaxed">
+            <p className="font-display font-bold text-gold-400 text-base">Agni Incubation Foundation</p>
+            <p className="mt-2 text-xs text-white/90 leading-relaxed">
               Agni College of Technology, OMR, Thalambur, Chennai 600130. Innovate, Incubate, Grow.
             </p>
           </div>
           <div>
-            <p className="font-semibold text-white text-xs mb-3">Ecosystem</p>
-            <ul className="space-y-2 text-xs">
-              <li><button onClick={() => handleNav('about')} className="hover:text-white">About AIF</button></li>
-              <li><button onClick={() => handleNav('facilities')} className="hover:text-white">Facilities & Labs</button></li>
-              <li><button onClick={() => handleNav('programs')} className="hover:text-white">Programs & Events</button></li>
-              <li><button onClick={() => handleNav('startups')} className="hover:text-white">Incubated Startups</button></li>
+            <p className="font-semibold text-gold-400 text-xs mb-3">Ecosystem</p>
+            <ul className="space-y-2 text-xs text-white/90">
+              <li><button onClick={() => handleNav('about')} className="hover:text-gold-400 cursor-pointer">About AIF</button></li>
+              <li><button onClick={() => handleNav('facilities')} className="hover:text-gold-400 cursor-pointer">Facilities &amp; Labs</button></li>
+              <li><button onClick={() => handleNav('programs')} className="hover:text-gold-400 cursor-pointer">Programs &amp; Events</button></li>
+              <li><button onClick={() => handleNav('startups')} className="hover:text-gold-400 cursor-pointer">Incubated Startups</button></li>
             </ul>
           </div>
           <div>
-            <p className="font-semibold text-white text-xs mb-3">Network</p>
-            <ul className="space-y-2 text-xs">
-              <li><button onClick={() => handleNav('mentors')} className="hover:text-white">Mentors</button></li>
-              <li><button onClick={() => handleNav('partners')} className="hover:text-white">Industry Partners</button></li>
-              <li><button onClick={() => onOpenRegister()} className="hover:text-white">Register</button></li>
-              <li><button onClick={onOpenStartupApply} className="hover:text-white">Apply for Incubation</button></li>
+            <p className="font-semibold text-gold-400 text-xs mb-3">Network</p>
+            <ul className="space-y-2 text-xs text-white/90">
+              <li><button onClick={() => handleNav('mentors')} className="hover:text-gold-400 cursor-pointer">Mentors</button></li>
+              <li><button onClick={() => handleNav('partners')} className="hover:text-gold-400 cursor-pointer">Industry Partners</button></li>
+              <li><button onClick={() => onOpenRegister()} className="hover:text-gold-400 cursor-pointer">Register</button></li>
+              <li><button onClick={onOpenStartupApply} className="hover:text-gold-400 cursor-pointer">Apply for Incubation</button></li>
             </ul>
           </div>
           <div>
-            <p className="font-semibold text-white text-xs mb-3">Platform</p>
-            <ul className="space-y-2 text-xs">
-              <li><button onClick={currentUser ? onOpenPortal : onSignIn} className="hover:text-white cursor-pointer">Common Login / User Portal</button></li>
-              <li><button onClick={onOpenAdminLogin} className="text-gold-400 hover:text-gold-300 font-semibold cursor-pointer">Admin Portal Login</button></li>
-              <li><button onClick={() => onOpenRegister('visitor')} className="hover:text-white cursor-pointer">Visitor Pre-Registration</button></li>
-              <li><button onClick={() => handleNav('contact')} className="hover:text-white cursor-pointer">Contact Office</button></li>
+            <p className="font-semibold text-gold-400 text-xs mb-3">Platform</p>
+            <ul className="space-y-2 text-xs text-white/90">
+              <li><button onClick={currentUser ? onOpenPortal : onSignIn} className="hover:text-gold-400 cursor-pointer">Common Login / User Portal</button></li>
+              <li><button onClick={onOpenAdminLogin} className="text-gold-400 hover:text-white font-semibold cursor-pointer">Admin Portal Login</button></li>
+              <li><button onClick={() => onOpenRegister('visitor')} className="hover:text-gold-400 cursor-pointer">Visitor Pre-Registration</button></li>
+              <li><button onClick={() => handleNav('contact')} className="hover:text-gold-400 cursor-pointer">Contact Office</button></li>
             </ul>
           </div>
         </div>
-        <div className="border-t border-navy-800/80 py-4 px-5 sm:px-8 text-center text-xs text-slate-500">
+        <div className="bg-navy-950 border-t border-white/15 py-4 px-5 sm:px-8 text-center text-xs text-white/85">
           © {new Date().getFullYear()} Agni Incubation Foundation · Agni College of Technology
         </div>
       </footer>

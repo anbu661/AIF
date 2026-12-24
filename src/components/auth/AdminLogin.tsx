@@ -104,8 +104,8 @@ export function AdminLogin({
   };
 
   return (
-    <div className="min-h-screen bg-navy-950 text-white flex flex-col justify-between relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(30,96,213,0.28),transparent_45%),radial-gradient(circle_at_bottom_left,rgba(244,180,26,0.12),transparent_40%)] pointer-events-none" />
+    <div className="min-h-screen bg-gradient-to-br from-navy-900 via-navy-800 to-navy-950 text-white flex flex-col justify-between relative overflow-hidden">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,204,0,0.18),transparent_42%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.1),transparent_45%)] pointer-events-none" />
 
       <header className="relative z-10 max-w-6xl w-full mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
         <button onClick={onBackHome} className="flex items-center gap-2.5 text-left cursor-pointer">
@@ -119,7 +119,7 @@ export function AdminLogin({
         </button>
         <button
           onClick={onGoUserPortal}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/90 hover:text-gold-400 cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Common User Portal
@@ -127,16 +127,16 @@ export function AdminLogin({
       </header>
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-5 py-10">
-        <div className="max-w-md w-full bg-surface text-ink rounded-2xl shadow-2xl overflow-hidden border border-white/10">
+        <div className="max-w-md w-full bg-surface text-ink rounded-2xl shadow-2xl overflow-hidden border border-white/20">
           <div className="bg-navy-900 text-white px-7 py-6 border-b-4 border-gold-400">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-gold-400/15 text-gold-400 text-[11px] font-semibold mb-3">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-surface text-agni-red-600 text-[11px] font-bold mb-3">
               <Lock className="w-3.5 h-3.5" />
               Restricted Access · Admin Portal
             </div>
             <h1 className="font-display text-2xl font-bold">
               {mode === 'login' ? 'Administrator Sign In' : 'Admin Password Reset'}
             </h1>
-            <p className="text-xs text-slate-300 mt-1">
+            <p className="text-xs text-white/85 mt-1">
               Centralized management console for AIF authorized officers.
             </p>
           </div>

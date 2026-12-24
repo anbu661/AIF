@@ -19,7 +19,7 @@ export function QrCodeCard({ value, title, subtitle, size = 168 }: QrCodeCardPro
       width: size * 2,
       margin: 1,
       color: {
-        dark: '#0B1F3A',
+        dark: '#1E5086',
         light: '#FFFFFF',
       },
     })

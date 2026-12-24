@@ -1,27 +1,37 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-950: #071426;
-  --color-navy-900: #0b1f3a;
-  --color-navy-800: #112d52;
-  --color-navy-700: #1a3f6f;
-  --color-royal-700: #124489;
-  --color-royal-600: #1652a3;
-  --color-royal-500: #1e64c4;
-  --color-royal-100: #e7effa;
-  --color-royal-50: #f2f6fc;
-  --color-gold-600: #c78f0d;
-  --color-gold-500: #e5a817;
-  --color-gold-400: #f2be35;
-  --color-gold-100: #fdf5dc;
-  --color-canvas: #f5f7fa;
+  /* Official Agni Blue (CMYK 100 / 70 / 10 / 0) — NO black backgrounds */
+  --color-navy-950: #164473;
+  --color-navy-900: #1e5086;
+  --color-navy-800: #255f9d;
+  --color-navy-700: #2f70b5;
+  --color-royal-700: #164473;
+  --color-royal-600: #1e5086;
+  --color-royal-500: #2b6cb0;
+  --color-royal-100: #e6f0fa;
+  --color-royal-50: #f2f7fd;
+  /* Official Agni Yellow (CMYK 0 / 20 / 100 / 0 -> #FFCC00) */
+  --color-gold-600: #d9a400;
+  --color-gold-500: #f2bd00;
+  --color-gold-400: #ffcc00;
+  --color-gold-100: #fff7cc;
+  /* Official Agni Red highlight for important points, notes & ACT links */
+  --color-agni-red-700: #a80d22;
+  --color-agni-red-600: #c8102e;
+  --color-agni-red-500: #dc2626;
+  --color-agni-red-100: #fee2e2;
+  --color-agni-red-50: #fef2f2;
+  /* Clean white & soft blue-white surfaces */
+  --color-canvas: #f6f9fc;
   --color-surface: #ffffff;
-  --color-surface-muted: #eef2f7;
-  --color-hairline: #dce3ec;
-  --color-hairline-strong: #c4cedb;
-  --color-ink: #0f1e33;
-  --color-ink-secondary: #42546d;
-  --color-ink-muted: #64748b;
+  --color-surface-muted: #edf3f9;
+  --color-hairline: #d6e2ee;
+  --color-hairline-strong: #b8cbe0;
+  /* Blue-based high-contrast ink (no harsh pure black) */
+  --color-ink: #123458;
+  --color-ink-secondary: #37577a;
+  --color-ink-muted: #5b7491;
   --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-body: "Public Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -86,3 +96,29 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+@keyframes aif-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.aif-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: aif-marquee 38s linear infinite;
+}
+
+.aif-marquee-wrapper:hover .aif-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aif-marquee-track {
+    animation: none;
+  }
+}
+

@@ -21,8 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
-import type { EventItem, Facility, UserProfile } from '../../lib/types.ts';
-import { APP_STATUS_LABELS, ROLE_LABELS, STAGE_LABELS } from '../../lib/types.ts';
+import type { Agreement, AnnouncementResource, EventItem, Facility, UserProfile } from '../../lib/types.ts';
+import { APP_STATUS_LABELS, ROLE_LABELS, STAGE_LABELS, TRACKING_STEPS } from '../../lib/types.ts';
 import {
   formatCurrency,
   formatDate,
@@ -33,6 +33,7 @@ import {
 import { AIF_LOGO_PATH } from '../ui/LoadingScreen.tsx';
 import { QrCodeCard } from '../ui/QrCodeCard.tsx';
 import { useToast } from '../ui/Toast.tsx';
+import { AgreementModal } from './AgreementModal.tsx';
 
 interface UserDashboardProps {
   user: UserProfile;
@@ -64,13 +65,13 @@ const PERSONA_META: Record<
   faculty: {
     label: 'Faculty Dashboard',
     headline: 'Coordinate research innovations, campus lab bookings, and student mentorship.',
-    accent: 'from-navy-900 via-indigo-950 to-royal-700',
+    accent: 'from-navy-900 via-navy-800 to-royal-500',
     icon: BookOpen,
   },
   staff: {
     label: 'Staff Dashboard',
     headline: 'Manage daily attendance, campus entry/exit records, visitors, and facilities.',
-    accent: 'from-navy-900 via-slate-900 to-royal-700',
+    accent: 'from-navy-950 via-navy-900 to-royal-500',
     icon: Briefcase,
   },
   startup_founder: {
@@ -82,19 +83,19 @@ const PERSONA_META: Record<
   innovator: {
     label: 'Individual Innovator Dashboard',
     headline: 'Refine your prototype, book IDEA Lab slots, and apply for full startup incubation.',
-    accent: 'from-navy-900 via-blue-950 to-royal-600',
+    accent: 'from-navy-900 via-navy-800 to-royal-600',
     icon: Lightbulb,
   },
   mentor: {
     label: 'Mentor Dashboard',
     headline: 'Guide assigned startups, manage mentoring sessions, and review venture progress.',
-    accent: 'from-navy-950 via-navy-900 to-emerald-900',
+    accent: 'from-navy-950 via-navy-800 to-royal-500',
     icon: UserCheck,
   },
   industry_partner: {
     label: 'Industry Partner Dashboard',
     headline: 'Explore campus collaborations, partner startups, pitch days, and visit passes.',
-    accent: 'from-navy-950 via-slate-900 to-royal-700',
+    accent: 'from-navy-900 via-navy-950 to-royal-500',
     icon: Handshake,
   },
   visitor: {
@@ -136,13 +137,28 @@ export function UserDashboard({
   const { notify } = useToast();
   const [persona, setPersona] = useState<PersonaKey>(() => resolvePrimaryPersona(user));
   const [tab, setTab] = useState<
-    'overview' | 'id' | 'attendance' | 'startups' | 'mentoring' | 'collaboration' | 'events' | 'facilities' | 'documents' | 'profile'
+    'overview' | 'id' | 'attendance' | 'startups' | 'reports' | 'mentoring' | 'collaboration' | 'events' | 'facilities' | 'documents' | 'resources' | 'profile'
   >('overview');
   const [summary, setSummary] = useState<any>(null);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [loading, setLoading] = useState(true);
   const [certEvent, setCertEvent] = useState<any>(null);
+  const [selectedAgreement, setSelectedAgreement] = useState<Agreement | null>(null);
+  const [reportForm, setReportForm] = useState({
+    startupId: '',
+    reportType: 'weekly' as 'weekly' | 'monthly',
+    period: '',
+    activitySummary: '',
+    achievements: '',
+    challenges: '',
+    businessUpdates: '',
+    revenueAmount: '0',
+    fundingRaised: '0',
+    ipFiledCount: '0',
+    jobsCreated: '0',
+  });
+  const [submittingReport, setSubmittingReport] = useState(false);
 
   const [bookingForm, setBookingForm] = useState({
     facilityId: '',
@@ -216,12 +232,66 @@ export function UserDashboard({
       notify(
         json.alreadyRegistered
           ? 'You are already registered.'
-          : 'Event registered! QR pass and certificate record issued.',
-        'success',
+          : json.waitlisted
+            ? 'Event is full — you have been added to the waitlist.'
+            : 'Event registered! QR pass and certificate record issued.',
+        json.waitlisted ? 'info' : 'success',
       );
       await loadData();
     } catch {
       notify('Error registering for event.', 'error');
+    }
+  };
+
+  const submitProgressReport = async (e: FormEvent) => {
+    e.preventDefault();
+    const sid = Number(reportForm.startupId || summary?.startups?.[0]?.id || 0);
+    if (!sid) {
+      notify('No onboarded startup found to link this report.', 'error');
+      return;
+    }
+    setSubmittingReport(true);
+    try {
+      const res = await authFetch('/api/startup-reports', {
+        method: 'POST',
+        body: JSON.stringify({
+          startupId: sid,
+          reportType: reportForm.reportType,
+          period: reportForm.period.trim(),
+          activitySummary: reportForm.activitySummary.trim(),
+          achievements: reportForm.achievements.trim(),
+          challenges: reportForm.challenges.trim(),
+          businessUpdates: reportForm.businessUpdates.trim(),
+          revenueAmount: Number(reportForm.revenueAmount) || 0,
+          fundingRaised: Number(reportForm.fundingRaised) || 0,
+          ipFiledCount: Number(reportForm.ipFiledCount) || 0,
+          jobsCreated: Number(reportForm.jobsCreated) || 0,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || 'Could not submit report.', 'error');
+        return;
+      }
+      notify('Progress report submitted for evaluator review.', 'success');
+      setReportForm({
+        startupId: String(sid),
+        reportType: 'weekly',
+        period: '',
+        activitySummary: '',
+        achievements: '',
+        challenges: '',
+        businessUpdates: '',
+        revenueAmount: '0',
+        fundingRaised: '0',
+        ipFiledCount: '0',
+        jobsCreated: '0',
+      });
+      await loadData();
+    } catch {
+      notify('Network error submitting report.', 'error');
+    } finally {
+      setSubmittingReport(false);
     }
   };
 
@@ -334,13 +404,36 @@ export function UserDashboard({
   const partners = summary?.partners || [];
   const eventRegs = summary?.eventRegistrations || [];
 
-  const journeySteps = [
-    { label: 'Application', sub: appSubmitted ? 'Submitted' : 'Pending', state: appSubmitted ? 'done' : 'active' },
-    { label: 'Evaluation', sub: appApproved ? 'Approved' : appSubmitted ? 'In Review' : 'Upcoming', state: appApproved ? 'done' : appSubmitted ? 'active' : 'pending' },
-    { label: 'Onboarding', sub: hasStartup ? 'Completed' : appApproved ? 'Ready' : 'Upcoming', state: hasStartup ? 'done' : appApproved ? 'active' : 'pending' },
-    { label: 'Milestone 1', sub: hasStartup ? 'In Progress' : 'Upcoming', state: hasStartup ? 'active' : 'pending' },
-    { label: 'Next Review', sub: 'Quarterly', state: 'pending' },
-  ];
+  const myAgreements: Agreement[] = summary?.agreements || [];
+  const myAnnouncements: AnnouncementResource[] = summary?.announcements || [];
+  const myReports = summary?.startupReports || [];
+  const myMilestones = summary?.milestones || [];
+
+  // Map application + agreement status into the 10-step visual progress index (0..9)
+  const computeTrackingStepIndex = (app: any): number => {
+    if (!app) return 0;
+    const ag = myAgreements.find((a) => a.applicationId === app.id);
+    if (hasStartup || app.status === 'approved') return 9;
+    if (app.status === 'approved_conditions') return 8;
+    if (ag?.status === 'signed' || app.status === 'agreement_signed') return 8;
+    if (ag || app.status === 'agreement_pending') return 6;
+    switch (app.status) {
+      case 'presentation':
+        return 5;
+      case 'committee_evaluation':
+        return 4;
+      case 'screening':
+        return 3;
+      case 'verification':
+        return 2;
+      case 'submitted':
+      case 'info_required':
+        return 1;
+      default:
+        return 0;
+    }
+  };
+  const currentStepIdx = computeTrackingStepIndex(latestApp);
 
   // Role-ordered tabs
   const tabs: { key: typeof tab; label: string }[] = [
@@ -354,11 +447,15 @@ export function UserDashboard({
       ? [{ key: 'collaboration' as const, label: 'Collaborations' }]
       : []),
     ...(persona !== 'visitor' && persona !== 'industry_partner'
-      ? [{ key: 'startups' as const, label: persona === 'innovator' ? 'My Ideas' : 'My Startups' }]
+      ? [{ key: 'startups' as const, label: persona === 'innovator' ? 'My Ideas & Tracking' : 'Tracking & Agreements' }]
+      : []),
+    ...(persona !== 'visitor' && (hasStartup || persona === 'startup_founder')
+      ? [{ key: 'reports' as const, label: 'Progress Reports' }]
       : []),
     { key: 'events', label: 'Events & Certificates' },
     ...(persona !== 'visitor' ? [{ key: 'facilities' as const, label: 'Facilities' }] : []),
     ...(persona !== 'visitor' ? [{ key: 'documents' as const, label: 'Documents & IP' }] : []),
+    { key: 'resources', label: 'Guidelines' },
     { key: 'profile', label: 'Profile' },
   ];
 
@@ -567,42 +664,57 @@ export function UserDashboard({
                 </div>
               )}
 
-              {/* Incubation Journey Timeline */}
-              {['student', 'startup_founder', 'innovator'].includes(persona) && (
-                <div className="bg-surface border border-hairline rounded-2xl p-6">
-                  <div className="flex items-center justify-between mb-6">
-                    <h2 className="font-display text-base font-bold text-navy-900">
-                      Your Incubation Journey
-                    </h2>
+              {/* 10-Step Application Tracking Timeline */}
+              {['student', 'startup_founder', 'innovator', 'faculty'].includes(persona) && (
+                <div className="bg-surface border border-hairline rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-navy-900">
+                        10-Step Incubation Tracking Timeline
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        {latestApp
+                          ? `Application ${latestApp.applicationCode} · Current Status: ${APP_STATUS_LABELS[latestApp.status] || humanize(latestApp.status)}`
+                          : 'Start your startup application to track every stage from submission to onboarding.'}
+                      </p>
+                    </div>
                     <button
                       onClick={() => setTab('startups')}
                       className="text-xs font-semibold text-royal-600 hover:underline cursor-pointer"
                     >
-                      View Details →
+                      Open Tracking &amp; Agreements →
                     </button>
                   </div>
-                  <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2">
-                    {journeySteps.map((st, idx) => (
-                      <div key={st.label} className="flex-1 min-w-[110px] flex flex-col items-center">
-                        <div className="flex items-center w-full">
-                          <div className={`h-0.5 flex-1 ${idx === 0 ? 'bg-transparent' : st.state !== 'pending' ? 'bg-emerald-600' : 'bg-hairline'}`} />
+
+                  {latestApp?.correctionRequest && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                      <strong>Action / Correction Requested:</strong> {latestApp.correctionRequest}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 pt-2">
+                    {TRACKING_STEPS.map((st, idx) => {
+                      const done = idx < currentStepIdx || (idx === 9 && hasStartup);
+                      const active = idx === currentStepIdx && !(idx === 9 && hasStartup);
+                      return (
+                        <div key={st.id} className="flex flex-col items-center text-center">
                           <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${
-                              st.state === 'done'
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                              done
                                 ? 'bg-emerald-600 text-white'
-                                : st.state === 'active'
+                                : active
                                   ? 'bg-gold-400 text-navy-950 ring-4 ring-gold-100'
                                   : 'bg-surface-muted text-ink-muted border border-hairline'
                             }`}
                           >
-                            {st.state === 'done' ? <Check className="w-4 h-4" /> : idx + 1}
+                            {done ? <Check className="w-3.5 h-3.5" /> : idx + 1}
                           </div>
-                          <div className={`h-0.5 flex-1 ${idx === journeySteps.length - 1 ? 'bg-transparent' : st.state === 'done' ? 'bg-emerald-600' : 'bg-hairline'}`} />
+                          <p className={`mt-1.5 text-[10px] leading-tight ${active ? 'font-bold text-navy-900' : done ? 'font-medium text-emerald-800' : 'text-ink-muted'}`}>
+                            {st.label}
+                          </p>
                         </div>
-                        <p className="mt-2 text-xs font-semibold text-navy-900 text-center">{st.label}</p>
-                        <p className="text-[11px] text-ink-muted text-center">{st.sub}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -885,12 +997,30 @@ export function UserDashboard({
                   <tbody className="divide-y divide-hairline">
                     {(summary?.startupApplications || []).map((app: any) => (
                       <tr key={app.id}>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums">{app.applicationCode}</td>
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums">
+                          {app.applicationCode}
+                          {app.panNumberMasked && (
+                            <span className="block text-[10px] text-ink-muted">PAN: {app.panNumberMasked}</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 font-medium text-navy-900">
                           {app.step1Details?.startupName || 'Untitled Draft'}
+                          <div className="text-[11px] text-ink-muted mt-0.5">
+                            Docs: {humanize(app.docVerifiedStatus || 'pending')} · PAN: {humanize(app.panVerifiedStatus || 'pending')}
+                          </div>
+                          {app.meetingScheduledAt && (
+                            <div className="text-[11px] text-royal-600 font-medium mt-0.5">
+                              Meeting: {app.meetingScheduledAt}
+                            </div>
+                          )}
                         </td>
                         <td className={`px-4 py-3 text-xs font-semibold ${statusColorClass(app.status)}`}>
                           {APP_STATUS_LABELS[app.status] || humanize(app.status)}
+                          {app.correctionRequest && (
+                            <div className="text-[11px] text-amber-800 font-normal mt-0.5">
+                              {app.correctionRequest}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-xs text-ink-muted">{formatDate(app.updatedAt)}</td>
                       </tr>
@@ -906,13 +1036,74 @@ export function UserDashboard({
                 </table>
               </div>
 
+              {/* Incubation Agreements */}
+              <div className="bg-surface border border-hairline rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-hairline">
+                  <h3 className="text-sm font-semibold text-navy-900 inline-flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-royal-600" /> My Incubation Agreements
+                  </h3>
+                </div>
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-surface-muted text-xs text-ink-secondary">
+                    <tr>
+                      <th className="px-4 py-2.5">Code</th>
+                      <th className="px-4 py-2.5">Title</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {myAgreements.map((ag) => (
+                      <tr key={ag.id}>
+                        <td className="px-4 py-3 font-mono text-xs">{ag.agreementCode}</td>
+                        <td className="px-4 py-3 text-sm font-medium text-navy-900">{ag.title}</td>
+                        <td className={`px-4 py-3 text-xs font-semibold ${statusColorClass(ag.status)}`}>
+                          {humanize(ag.status)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => setSelectedAgreement(ag)}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-royal-600 text-white hover:bg-royal-700 cursor-pointer"
+                          >
+                            {ag.status === 'signed' ? 'View / Print PDF' : 'Review & Sign'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {myAgreements.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-8 text-center text-ink-muted">
+                          No agreements generated yet. Once your application passes evaluation, your agreement will appear here for signature.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
               {(summary?.startups || []).length > 0 && (
                 <div className="grid md:grid-cols-2 gap-5">
                   {summary.startups.map((st: any) => (
-                    <div key={st.id} className="bg-surface border border-hairline rounded-2xl p-5">
-                      <p className="text-xs text-ink-muted">{st.domain} · {STAGE_LABELS[st.stage] || st.stage}</p>
-                      <h4 className="mt-1 font-display text-lg font-semibold text-navy-900">{st.name}</h4>
-                      <p className="mt-2 text-sm text-ink-secondary">{st.description}</p>
+                    <div key={st.id} className="bg-surface border border-hairline rounded-2xl p-5 space-y-3">
+                      <p className="text-xs text-ink-muted">
+                        {st.domain} · {STAGE_LABELS[st.stage] || st.stage}
+                        {st.incubationYear ? ` · Batch ${st.incubationYear}` : ''}
+                      </p>
+                      <h4 className="font-display text-lg font-semibold text-navy-900">{st.name}</h4>
+                      <p className="text-sm text-ink-secondary">{st.description}</p>
+                      {myMilestones.filter((m: any) => m.startupId === st.id).length > 0 && (
+                        <div className="pt-3 border-t border-hairline space-y-1.5">
+                          <p className="text-[11px] font-semibold text-navy-900">Active Milestones</p>
+                          {myMilestones
+                            .filter((m: any) => m.startupId === st.id)
+                            .map((m: any) => (
+                              <div key={m.id} className="flex items-center justify-between text-xs">
+                                <span className="text-ink-secondary truncate">{m.title}</span>
+                                <span className="font-mono font-semibold text-royal-600">{m.progressPct}%</span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -937,6 +1128,104 @@ export function UserDashboard({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'reports' && (
+            <div className="grid lg:grid-cols-12 gap-6">
+              <form onSubmit={submitProgressReport} className="lg:col-span-5 bg-surface border border-hairline rounded-2xl p-5 space-y-3.5">
+                <h3 className="text-sm font-bold text-navy-900">Submit Weekly / Monthly Progress Report</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={reportForm.reportType}
+                    onChange={(e) => setReportForm({ ...reportForm, reportType: e.target.value as 'weekly' | 'monthly' })}
+                    className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+                  >
+                    <option value="weekly">Weekly Report</option>
+                    <option value="monthly">Monthly Report</option>
+                  </select>
+                  <input
+                    required
+                    placeholder="e.g. Week 4 Jan / Jan 2027"
+                    value={reportForm.period}
+                    onChange={(e) => setReportForm({ ...reportForm, period: e.target.value })}
+                    className="px-3 py-2 text-sm border border-hairline rounded-lg"
+                  />
+                </div>
+                <textarea
+                  required
+                  rows={2}
+                  placeholder="Summary of activities *"
+                  value={reportForm.activitySummary}
+                  onChange={(e) => setReportForm({ ...reportForm, activitySummary: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                />
+                <textarea
+                  rows={2}
+                  placeholder="Key achievements"
+                  value={reportForm.achievements}
+                  onChange={(e) => setReportForm({ ...reportForm, achievements: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                />
+                <textarea
+                  rows={2}
+                  placeholder="Challenges / support needed"
+                  value={reportForm.challenges}
+                  onChange={(e) => setReportForm({ ...reportForm, challenges: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                />
+                <textarea
+                  rows={2}
+                  placeholder="Business & customer updates"
+                  value={reportForm.businessUpdates}
+                  onChange={(e) => setReportForm({ ...reportForm, businessUpdates: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input type="number" min={0} placeholder="Revenue (INR)" value={reportForm.revenueAmount} onChange={(e) => setReportForm({ ...reportForm, revenueAmount: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="number" min={0} placeholder="Funding Raised (INR)" value={reportForm.fundingRaised} onChange={(e) => setReportForm({ ...reportForm, fundingRaised: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="number" min={0} placeholder="IP / Patents Filed" value={reportForm.ipFiledCount} onChange={(e) => setReportForm({ ...reportForm, ipFiledCount: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="number" min={0} placeholder="Jobs Created" value={reportForm.jobsCreated} onChange={(e) => setReportForm({ ...reportForm, jobsCreated: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submittingReport}
+                  className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-navy-900 hover:bg-royal-600 rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {submittingReport ? 'Submitting...' : 'Submit Report'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 bg-surface border border-hairline rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-hairline">
+                  <h3 className="text-sm font-bold text-navy-900">Report Submission History &amp; Feedback</h3>
+                </div>
+                <div className="divide-y divide-hairline">
+                  {myReports.map((r: any) => (
+                    <div key={r.id} className="p-4 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-navy-900">
+                          {r.period} <span className="text-xs font-normal text-ink-muted">({humanize(r.reportType || 'monthly')})</span>
+                        </p>
+                        <span className={`text-xs font-semibold ${statusColorClass(r.status || 'submitted')}`}>
+                          {humanize(r.status || 'submitted')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-ink-secondary">{r.activitySummary}</p>
+                      {r.achievements && <p className="text-xs text-emerald-800"><strong>Achievements:</strong> {r.achievements}</p>}
+                      {r.challenges && <p className="text-xs text-ink-muted"><strong>Challenges:</strong> {r.challenges}</p>}
+                      {r.evaluatorFeedback && (
+                        <div className="mt-2 p-2.5 rounded-lg bg-royal-50 border border-royal-100 text-xs text-navy-900">
+                          <strong>Evaluator Feedback:</strong> {r.evaluatorFeedback}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {myReports.length === 0 && (
+                    <p className="p-8 text-sm text-ink-muted text-center">No progress reports submitted yet.</p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -1089,6 +1378,47 @@ export function UserDashboard({
             </div>
           )}
 
+          {tab === 'resources' && (
+            <div className="space-y-4">
+              <div className="bg-surface border border-hairline rounded-2xl p-6">
+                <h3 className="font-display text-base font-bold text-navy-900 mb-1">
+                  Announcements, Guidelines &amp; Downloadable Resources
+                </h3>
+                <p className="text-xs text-ink-muted mb-5">
+                  Official policies, document checklists, competition rules, and onboarding materials published by AIF Administration.
+                </p>
+                <div className="grid md:grid-cols-2 gap-4">
+                  {myAnnouncements.map((item) => (
+                    <div key={item.id} className="p-4 rounded-xl bg-canvas border border-hairline flex flex-col justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-royal-600">
+                          {humanize(item.category)} · {humanize(item.targetAudience)}
+                        </p>
+                        <h4 className="mt-1 font-display text-sm font-bold text-navy-900">{item.title}</h4>
+                        <p className="mt-1.5 text-xs text-ink-secondary leading-relaxed">{item.body}</p>
+                      </div>
+                      {item.fileUrl && (
+                        <a
+                          href={item.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-royal-600 hover:underline"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> {item.fileName || 'Download Resource'}
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                  {myAnnouncements.length === 0 && (
+                    <p className="text-sm text-ink-muted col-span-2 py-8 text-center">
+                      No announcements or guidelines published yet.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {tab === 'profile' && (
             <form onSubmit={saveProfile} className="max-w-2xl bg-surface border border-hairline rounded-2xl p-6 space-y-4">
               <h3 className="text-base font-semibold text-navy-900">Account Profile</h3>
@@ -1146,6 +1476,17 @@ export function UserDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {selectedAgreement && (
+        <AgreementModal
+          agreement={selectedAgreement}
+          signerDefaultName={user.fullName}
+          signerDefaultEmail={user.email}
+          canSign={selectedAgreement.status !== 'signed'}
+          onClose={() => setSelectedAgreement(null)}
+          onSigned={loadData}
+        />
       )}
     </div>
   );

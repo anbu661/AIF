@@ -3,6 +3,7 @@
   "appId": "1:531689220946:web:9bd25f9aa214ad2bd6e88b",
   "apiKey": "AIzaSyBvsFe1mFHpBtY4Z81zDnMI1tWxBd6_Y1E",
   "authDomain": "balmy-radio-d4flp.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-agniincubationfo-a7e75899-5f5a-48bb-a418-6d1f42ac41e6",
   "storageBucket": "balmy-radio-d4flp.firebasestorage.app",
   "messagingSenderId": "531689220946",
   "measurementId": "",

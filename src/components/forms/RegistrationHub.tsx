@@ -21,10 +21,12 @@ import { QrCodeCard } from '../ui/QrCodeCard.tsx';
 import { useToast } from '../ui/Toast.tsx';
 
 export type RegCategory =
-  | 'student'
+  | 'agni_student'
+  | 'other_college_student'
   | 'faculty'
   | 'staff'
   | 'startup_founder'
+  | 'existing_company'
   | 'innovator'
   | 'mentor'
   | 'industry_partner'
@@ -39,10 +41,12 @@ interface RegistrationHubProps {
 }
 
 const VALID_CATEGORIES: RegCategory[] = [
-  'student',
+  'agni_student',
+  'other_college_student',
   'faculty',
   'staff',
   'startup_founder',
+  'existing_company',
   'innovator',
   'mentor',
   'industry_partner',
@@ -56,11 +60,13 @@ const CATEGORIES: {
   subtitle: string;
   icon: typeof GraduationCap;
 }[] = [
-  { id: 'student', title: 'Student Registration', cardTitle: 'Student', subtitle: 'Students & Learners', icon: GraduationCap },
+  { id: 'agni_student', title: 'Agni College Student Registration', cardTitle: 'Agni Student', subtitle: 'Agni College of Technology', icon: GraduationCap },
+  { id: 'other_college_student', title: 'Other College Student Registration', cardTitle: 'Other College', subtitle: 'External University Students', icon: GraduationCap },
   { id: 'faculty', title: 'Faculty Registration', cardTitle: 'Faculty', subtitle: 'Professors & Academic Staff', icon: BookOpen },
   { id: 'staff', title: 'Staff Registration', cardTitle: 'Staff', subtitle: 'Admin & Support Employees', icon: Briefcase },
-  { id: 'startup_founder', title: 'Startup / Founder Registration', cardTitle: 'Startup / Founder', subtitle: 'Entrepreneurs & Ventures', icon: Rocket },
-  { id: 'innovator', title: 'Individual Innovator Registration', cardTitle: 'Individual Innovator', subtitle: 'Researchers & Makers', icon: Lightbulb },
+  { id: 'startup_founder', title: 'New Startup / Founder Registration', cardTitle: 'New Startup', subtitle: 'Early-Stage Founders', icon: Rocket },
+  { id: 'existing_company', title: 'Existing Company Registration', cardTitle: 'Existing Company', subtitle: 'Registered Ventures & SMEs', icon: Briefcase },
+  { id: 'innovator', title: 'Individual Innovator Registration', cardTitle: 'Innovator', subtitle: 'Researchers & Makers', icon: Lightbulb },
   { id: 'mentor', title: 'Mentor Registration', cardTitle: 'Mentor', subtitle: 'Domain Advisors & Jury', icon: UserCheck },
   { id: 'industry_partner', title: 'Industry Partner Registration', cardTitle: 'Industry Partner', subtitle: 'Corporates & Ecosystem', icon: Handshake },
   { id: 'visitor', title: 'Visitor Registration', cardTitle: 'Visitor', subtitle: 'Guests & Pre-Reg QR', icon: Users },
@@ -69,10 +75,12 @@ const CATEGORIES: {
 const HERO_IMG = '/src/assets/images/hero_aif_innovation_1798017279528.jpg';
 
 const STEP_MAP: Record<RegCategory, string[]> = {
-  student: ['Personal Info', 'Academic Info', 'Contact Details', 'Photo & Docs', 'Review & Submit'],
+  agni_student: ['Personal Info', 'Academic Info', 'Contact Details', 'Photo & Docs', 'Review & Submit'],
+  other_college_student: ['Personal Info', 'College Info', 'Contact Details', 'ID & Docs', 'Review & Submit'],
   faculty: ['Personal Info', 'Employee Info', 'Dept & Research', 'Photo & Docs', 'Review & Submit'],
   staff: ['Personal Info', 'Employee Info', 'Office & Shift', 'Photo & Docs', 'Review & Submit'],
   startup_founder: ['Founder Info', 'Startup Details', 'Business Plan', 'Documents', 'Review & Submit'],
+  existing_company: ['Founder / Rep', 'Company Details', 'Growth & Goals', 'Reg Docs', 'Review & Submit'],
   innovator: ['Personal Info', 'Innovation Info', 'Problem & Solution', 'Documents', 'Review & Submit'],
   mentor: ['Personal Info', 'Experience', 'Expertise Areas', 'Availability & Docs', 'Review & Submit'],
   industry_partner: ['Organization', 'Representative', 'Partnership Scope', 'Documents', 'Review & Submit'],
@@ -130,9 +138,11 @@ export function RegistrationHub({
   onSuccessPortal,
 }: RegistrationHubProps) {
   const { notify } = useToast();
+  const mappedInitial =
+    initialCategory === 'student' ? 'agni_student' : initialCategory;
   const [selectedCategory, setSelectedCategory] = useState<RegCategory | null>(
-    initialCategory && VALID_CATEGORIES.includes(initialCategory as RegCategory)
-      ? (initialCategory as RegCategory)
+    mappedInitial && VALID_CATEGORIES.includes(mappedInitial as RegCategory)
+      ? (mappedInitial as RegCategory)
       : null,
   );
   const [step, setStep] = useState<number>(1);
@@ -161,11 +171,16 @@ export function RegistrationHub({
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
+          const sanitized: Record<string, string> = { ...EMPTY_FORM };
+          for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+            if (v !== undefined && v !== null) {
+              sanitized[k] = String(v);
+            }
+          }
           setForm({
-            ...EMPTY_FORM,
-            ...parsed,
-            fullName: parsed.fullName || currentUser?.fullName || '',
-            email: parsed.email || currentUser?.email || '',
+            ...sanitized,
+            fullName: sanitized.fullName || currentUser?.fullName || '',
+            email: sanitized.email || currentUser?.email || '',
           });
           notify('Restored your saved draft.', 'info');
           return;
@@ -221,14 +236,14 @@ export function RegistrationHub({
       if (!form.email.trim() || !form.email.includes('@')) errs.email = 'Valid email address is required.';
     }
     if (step === 2) {
-      if (selectedCategory === 'student' && !form.registerNumber.trim()) {
-        errs.registerNumber = 'Register number is required.';
+      if ((selectedCategory === 'agni_student' || selectedCategory === 'other_college_student') && !form.registerNumber.trim()) {
+        errs.registerNumber = 'Register / Roll number is required.';
       }
       if ((selectedCategory === 'faculty' || selectedCategory === 'staff') && !form.employeeId.trim()) {
         errs.employeeId = 'Employee ID is required.';
       }
-      if (selectedCategory === 'startup_founder' && !form.startupName.trim()) {
-        errs.startupName = 'Startup name is required.';
+      if ((selectedCategory === 'startup_founder' || selectedCategory === 'existing_company') && !form.startupName.trim()) {
+        errs.startupName = selectedCategory === 'existing_company' ? 'Company name is required.' : 'Startup name is required.';
       }
       if (selectedCategory === 'innovator' && !form.ideaTitle.trim()) {
         errs.ideaTitle = 'Innovation / idea title is required.';
@@ -395,7 +410,7 @@ export function RegistrationHub({
               Choose your category below to complete its dedicated multi-step registration form.
             </p>
 
-            <div className="mt-7 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+            <div className="mt-7 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
               {CATEGORIES.map((cat) => {
                 const Icon = cat.icon;
                 return (
@@ -596,10 +611,10 @@ export function RegistrationHub({
 
             {step === 2 && (
               <div className="grid sm:grid-cols-2 gap-4">
-                {selectedCategory === 'student' && (
+                {(selectedCategory === 'agni_student' || selectedCategory === 'other_college_student') && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Register Number *</label>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Register / Roll Number *</label>
                       <input value={form.registerNumber} onChange={(e) => setField('registerNumber', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
                       {errors.registerNumber && <p className="text-xs text-red-700 mt-1">{errors.registerNumber}</p>}
                     </div>
@@ -616,8 +631,14 @@ export function RegistrationHub({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">College</label>
-                      <input value={form.college} onChange={(e) => setField('college', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">College / Institution</label>
+                      <input
+                        value={selectedCategory === 'agni_student' ? 'Agni College of Technology' : form.college === 'Agni College of Technology' ? '' : form.college}
+                        placeholder={selectedCategory === 'other_college_student' ? 'Enter your college name' : undefined}
+                        readOnly={selectedCategory === 'agni_student'}
+                        onChange={(e) => setField('college', e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg"
+                      />
                     </div>
                   </>
                 )}
@@ -656,29 +677,37 @@ export function RegistrationHub({
                   </>
                 )}
 
-                {selectedCategory === 'startup_founder' && (
+                {(selectedCategory === 'startup_founder' || selectedCategory === 'existing_company') && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Startup Name *</label>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">
+                        {selectedCategory === 'existing_company' ? 'Registered Company Name *' : 'Startup Name *'}
+                      </label>
                       <input value={form.startupName} onChange={(e) => setField('startupName', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
                       {errors.startupName && <p className="text-xs text-red-700 mt-1">{errors.startupName}</p>}
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Domain</label>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Domain / Industry</label>
                       <select value={form.domain} onChange={(e) => setField('domain', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg bg-surface">
                         <option>AI &amp; Emerging Technologies</option><option>HealthTech &amp; MedTech</option><option>AgriTech &amp; Sustainability</option><option>Robotics &amp; Industry 4.0</option><option>CleanTech &amp; Energy</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Founders Count</label>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Team / Founders Count</label>
                       <input type="number" min={1} value={form.founderCount} onChange={(e) => setField('founderCount', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Company Status</label>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Company Registration Status</label>
                       <select value={form.companyRegStatus} onChange={(e) => setField('companyRegStatus', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg bg-surface">
-                        <option>Pre-Incorporation</option><option>LLP</option><option>Private Limited</option><option>Proprietorship</option>
+                        <option>Pre-Incorporation</option><option>LLP</option><option>Private Limited</option><option>Proprietorship</option><option>OPC / Section 8</option>
                       </select>
                     </div>
+                    {selectedCategory === 'existing_company' && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-navy-900 mb-1.5">CIN / LLPIN / Registration No.</label>
+                        <input placeholder="e.g. U72900TN2024PTC123456" value={form.organization} onChange={(e) => setField('organization', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg font-mono" />
+                      </div>
+                    )}
                   </>
                 )}
 

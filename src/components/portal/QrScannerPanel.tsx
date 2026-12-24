@@ -32,6 +32,7 @@ interface LookupResult {
     expectedTime: string;
     status: string;
     passToken: string;
+    passExpiresAt?: string | null;
   };
 }
 
@@ -185,17 +186,22 @@ export function QrScannerPanel({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
-  const updateVisitorStatus = async (id: number, status: 'checked_in' | 'checked_out') => {
+  const updateVisitorStatus = async (id: number, status: 'approved' | 'checked_in' | 'checked_out') => {
     const res = await authFetch(`/api/visitors/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, gate }),
     });
     const json = await res.json();
     if (!res.ok) {
       notify(json.error || 'Failed to update visitor.', 'error');
       return;
     }
-    notify(`Visitor ${status === 'checked_in' ? 'checked in' : 'checked out'}.`, 'success');
+    notify(
+      status === 'approved'
+        ? 'Visitor pass approved.'
+        : `Visitor ${status === 'checked_in' ? 'checked in' : 'checked out'} at ${gate}.`,
+      'success',
+    );
     if (lookup?.visitor) setLookup({ ...lookup, visitor: json.visitor });
   };
 
@@ -357,33 +363,63 @@ export function QrScannerPanel({ isAdmin }: { isAdmin: boolean }) {
                 </div>
               </div>
             ) : lookup && lookup.type === 'visitor' && lookup.visitor ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="text-xs font-semibold text-royal-600">Temporary Visitor Pass</p>
-                  <p className="text-base font-bold text-navy-900 mt-0.5">{lookup.visitor.name}</p>
-                  <p className="text-xs text-ink-secondary">{lookup.visitor.organization} · Host: {lookup.visitor.hostName}</p>
-                  <p className="text-xs text-ink-muted mt-1">{lookup.visitor.purpose}</p>
-                  <p className={`text-xs font-semibold mt-1 ${statusColorClass(lookup.visitor.status)}`}>
-                    Status: {humanize(lookup.visitor.status)}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => updateVisitorStatus(lookup.visitor!.id, 'checked_in')}
-                    disabled={lookup.visitor.status !== 'approved'}
-                    className="py-3 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-40"
-                  >
-                    Check In
-                  </button>
-                  <button
-                    onClick={() => updateVisitorStatus(lookup.visitor!.id, 'checked_out')}
-                    disabled={lookup.visitor.status !== 'checked_in'}
-                    className="py-3 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl disabled:opacity-40"
-                  >
-                    Check Out
-                  </button>
-                </div>
-              </div>
+              (() => {
+                const isExpired = Boolean(
+                  lookup.visitor.passExpiresAt &&
+                    new Date(lookup.visitor.passExpiresAt).getTime() < Date.now(),
+                );
+                return (
+                  <div className="space-y-4">
+                    <div>
+                      <p className="text-xs font-semibold text-royal-600">Temporary One-Time Visitor Pass</p>
+                      <p className="text-base font-bold text-navy-900 mt-0.5">{lookup.visitor.name}</p>
+                      <p className="text-xs text-ink-secondary">
+                        {lookup.visitor.organization} · Host: {lookup.visitor.hostName}
+                      </p>
+                      <p className="text-xs text-ink-muted mt-1">{lookup.visitor.purpose}</p>
+                      <p className="text-[11px] font-mono text-ink-muted mt-1">
+                        Token: {lookup.visitor.passToken}
+                        {lookup.visitor.passExpiresAt
+                          ? ` · Valid until ${formatDateTime(lookup.visitor.passExpiresAt)}`
+                          : ''}
+                      </p>
+                      <p className={`text-xs font-semibold mt-1 ${isExpired ? 'text-red-700' : statusColorClass(lookup.visitor.status)}`}>
+                        Status: {isExpired ? 'Expired (Entry Blocked)' : humanize(lookup.visitor.status)}
+                      </p>
+                      {lookup.visitor.status === 'checked_out' && (
+                        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+                          One-time pass already completed check-in and check-out. Reuse is blocked.
+                        </p>
+                      )}
+                    </div>
+                    {lookup.visitor.status === 'pending' && !isExpired && (
+                      <button
+                        type="button"
+                        onClick={() => updateVisitorStatus(lookup.visitor!.id, 'approved')}
+                        className="w-full py-2.5 text-xs font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-xl cursor-pointer"
+                      >
+                        Approve Visitor Pass Now
+                      </button>
+                    )}
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        onClick={() => updateVisitorStatus(lookup.visitor!.id, 'checked_in')}
+                        disabled={lookup.visitor.status !== 'approved' || isExpired}
+                        className="py-3 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-40 cursor-pointer"
+                      >
+                        Check In
+                      </button>
+                      <button
+                        onClick={() => updateVisitorStatus(lookup.visitor!.id, 'checked_out')}
+                        disabled={lookup.visitor.status !== 'checked_in'}
+                        className="py-3 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl disabled:opacity-40 cursor-pointer"
+                      >
+                        Check Out
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
             ) : (
               <p className="text-xs text-ink-muted py-6 text-center bg-canvas rounded-xl border border-hairline">
                 Scan a QR code or search by ID, register number, phone, or email to verify a person before check-in.

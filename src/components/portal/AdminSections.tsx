@@ -18,18 +18,27 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Download,
+  FileText,
   Lock,
+  Pencil,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Rocket,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
+import {
+  printApplicationAnnexure1,
+  printApplicationIpWorksheet,
+} from '../../lib/aifPrint.ts';
 import { authFetch } from '../../lib/firebase.ts';
 import {
+  APPLICANT_TYPE_LABELS,
   APP_STATUS_LABELS,
   ROLE_LABELS,
   STAGE_LABELS,
@@ -47,6 +56,13 @@ import {
 } from '../../lib/utils.ts';
 import { useToast } from '../ui/Toast.tsx';
 import { QrScannerPanel } from './QrScannerPanel.tsx';
+import {
+  AdminAgreementsSection,
+  AdminAnnouncementsSection,
+  AdminAppConfigSection,
+  AdminGallerySection,
+  AdminProgressReportsSection,
+} from './AdminExtraModules.tsx';
 
 export type AdminSectionKey =
   | 'dashboard'
@@ -56,6 +72,8 @@ export type AdminSectionKey =
   | 'startups'
   | 'committee'
   | 'incubation'
+  | 'agreements'
+  | 'progress_reports'
   | 'mentors'
   | 'attendance'
   | 'entry_exit'
@@ -65,13 +83,15 @@ export type AdminSectionKey =
   | 'assets'
   | 'documents'
   | 'finance'
+  | 'gallery'
+  | 'announcements'
   | 'reports'
   | 'notifications'
   | 'roles'
   | 'settings'
   | 'audit';
 
-const DONUT_COLORS = ['#1E60D5', '#159E63', '#F4B41A', '#7C3AED', '#0B1F3A', '#C2410C'];
+const DONUT_COLORS = ['#1E5086', '#FFCC00', '#C8102E', '#2B6CB0', '#159E63', '#D9A400'];
 
 const ALL_ROLES = Object.keys(ROLE_LABELS);
 
@@ -184,6 +204,9 @@ export function AdminSections({
   const [attendance, setAttendance] = useState<any[]>([]);
   const [visitors, setVisitors] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
+  const [managingEvent, setManagingEvent] = useState<any>(null);
+  const [eventParticipants, setEventParticipants] = useState<any[]>([]);
+  const [loadingParticipants, setLoadingParticipants] = useState(false);
   const [facilities, setFacilities] = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
@@ -225,7 +248,31 @@ export function AdminSections({
     description: '',
     stage: 'pre_incubation',
     teamSize: 2,
+    incubationYear: new Date().getFullYear(),
+    founderNames: '',
+    logoUrl: '',
+    isFeatured: false,
+    approvalStatus: 'approved' as 'pending' | 'approved' | 'rejected',
+    isActive: true,
     isPublic: true,
+  });
+  const [editingStartup, setEditingStartup] = useState<{
+    id: number;
+    name: string;
+    domain: string;
+    description: string;
+    founderNames: string;
+    incubationYear: string;
+    logoUrl: string;
+  } | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<any>(null);
+  const [verifyForm, setVerifyForm] = useState({
+    panVerifiedStatus: 'pending' as 'pending' | 'verified' | 'correction_required',
+    docVerifiedStatus: 'pending' as 'pending' | 'verified' | 'correction_required',
+    assignedEvaluatorId: '' as string,
+    meetingScheduledAt: '',
+    meetingNotes: '',
+    correctionRequest: '',
   });
   const [newMilestone, setNewMilestone] = useState({
     startupId: '',
@@ -253,7 +300,16 @@ export function AdminSections({
     eventDate: '2027-03-10',
     eventTime: '10:00 AM',
     venue: 'AIF Seminar Hall',
+    onlineLink: '',
     capacity: 80,
+    registrationOpenDate: '',
+    registrationCloseDate: '',
+    eligibility: 'Open to students, founders & innovators',
+    teamSizeMin: 1,
+    teamSizeMax: 4,
+    terms: '',
+    contactDetails: 'aif@act.edu.in',
+    imageUrl: '',
   });
   const [newAsset, setNewAsset] = useState({
     name: '',
@@ -303,12 +359,14 @@ export function AdminSections({
         const res = await authFetch('/api/admin/registrations');
         if (res.ok) setRegistrations((await res.json()).registrations || []);
       } else if (section === 'applications' || section === 'committee') {
-        const [aRes, eRes] = await Promise.all([
+        const [aRes, eRes, uRes] = await Promise.all([
           authFetch('/api/startup-applications'),
           authFetch('/api/evaluations'),
+          authFetch('/api/admin/users'),
         ]);
         if (aRes.ok) setApplications((await aRes.json()).applications || []);
         if (eRes.ok) setEvaluations((await eRes.json()).evaluations || []);
+        if (uRes.ok) setUsers((await uRes.json()).users || []);
       } else if (section === 'startups' || section === 'incubation') {
         const [sRes, mRes] = await Promise.all([
           authFetch('/api/startups'),
@@ -396,8 +454,16 @@ export function AdminSections({
     }
   }, [section, userSearch, notify]);
 
+  const selfManagedSections: AdminSectionKey[] = [
+    'entry_exit',
+    'agreements',
+    'progress_reports',
+    'gallery',
+    'announcements',
+  ];
+
   useEffect(() => {
-    if (section !== 'entry_exit') {
+    if (!selfManagedSections.includes(section)) {
       loadSection();
     }
   }, [section, loadSection]);
@@ -498,11 +564,145 @@ export function AdminSections({
     } else notify('Failed to record evaluation.', 'error');
   };
 
+  const openVerifyApp = (app: any) => {
+    setVerifyTarget(app);
+    setVerifyForm({
+      panVerifiedStatus: app.panVerifiedStatus || 'pending',
+      docVerifiedStatus: app.docVerifiedStatus || 'pending',
+      assignedEvaluatorId: app.assignedEvaluatorId ? String(app.assignedEvaluatorId) : '',
+      meetingScheduledAt: app.meetingScheduledAt || '',
+      meetingNotes: app.meetingNotes || '',
+      correctionRequest: app.correctionRequest || '',
+    });
+  };
+
+  const saveVerifyApp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!verifyTarget) return;
+    const payload: Record<string, unknown> = {
+      panVerifiedStatus: verifyForm.panVerifiedStatus,
+      docVerifiedStatus: verifyForm.docVerifiedStatus,
+      meetingScheduledAt: verifyForm.meetingScheduledAt,
+      meetingNotes: verifyForm.meetingNotes,
+      correctionRequest: verifyForm.correctionRequest,
+      assignedEvaluatorId: verifyForm.assignedEvaluatorId
+        ? Number(verifyForm.assignedEvaluatorId)
+        : null,
+    };
+    if (verifyForm.correctionRequest.trim()) {
+      payload.status = 'info_required';
+    }
+    const res = await authFetch(`/api/startup-applications/${verifyTarget.id}/verify`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (res.ok) {
+      notify('Application verification and assignment updated.', 'success');
+      setVerifyTarget(null);
+      loadSection();
+    } else {
+      notify(json.error || 'Could not update verification.', 'error');
+    }
+  };
+
+  const generateAgreementForApp = async (applicationId: number) => {
+    const res = await authFetch('/api/agreements/generate', {
+      method: 'POST',
+      body: JSON.stringify({ applicationId, status: 'pending_signature' }),
+    });
+    const json = await res.json();
+    if (res.ok) {
+      notify('Incubation agreement generated and sent to founder for signing.', 'success');
+      loadSection();
+    } else {
+      notify(json.error || 'Could not generate agreement.', 'error');
+    }
+  };
+
+  const exportEventParticipants = async (ev: any) => {
+    const res = await authFetch(`/api/events/${ev.id}/participants`);
+    if (!res.ok) {
+      notify('Could not load event participants.', 'error');
+      return;
+    }
+    const data = await res.json();
+    const list = data.participants || [];
+    if (list.length === 0) {
+      notify('No participants registered for this event yet.', 'info');
+      return;
+    }
+    exportToExcel(
+      `event_${ev.id}_participants`,
+      'Participants',
+      ['Name', 'Email', 'Phone', 'Department', 'Category', 'Team', 'Status', 'Waitlisted'],
+      list.map((p: any) => [
+        p.fullName,
+        p.email,
+        p.phone || '',
+        p.department || '',
+        humanize(p.category || ''),
+        p.teamName || '',
+        humanize(p.status || ''),
+        p.isWaitlisted ? 'Yes' : 'No',
+      ]),
+    );
+    notify(`Exported ${list.length} participants for "${ev.title}".`, 'success');
+  };
+
+  const openEventParticipants = async (ev: any) => {
+    setManagingEvent(ev);
+    setLoadingParticipants(true);
+    try {
+      const res = await authFetch(`/api/events/${ev.id}/participants`);
+      if (res.ok) {
+        const data = await res.json();
+        setEventParticipants(data.participants || []);
+      } else {
+        notify('Could not load event participants.', 'error');
+      }
+    } finally {
+      setLoadingParticipants(false);
+    }
+  };
+
+  const updateEventParticipant = async (
+    eventId: number,
+    regId: number,
+    patch: { status?: string; certificateIssued?: boolean },
+  ) => {
+    const res = await authFetch(`/api/events/${eventId}/participants/${regId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      notify(json.error || 'Could not update participant.', 'error');
+      return;
+    }
+    setEventParticipants((prev) =>
+      prev.map((p) => (p.id === regId ? { ...p, ...json.participant } : p)),
+    );
+    notify(
+      patch.certificateIssued !== undefined
+        ? patch.certificateIssued
+          ? 'Certificate marked issued & participant notified.'
+          : 'Certificate revoked.'
+        : `Participant marked ${humanize(patch.status || '')}.`,
+      'success',
+    );
+    loadSection();
+  };
+
   const createStartup = async (e: FormEvent) => {
     e.preventDefault();
     const res = await authFetch('/api/startups', {
       method: 'POST',
-      body: JSON.stringify({ ...newStartup, teamSize: Number(newStartup.teamSize) }),
+      body: JSON.stringify({
+        ...newStartup,
+        teamSize: Number(newStartup.teamSize),
+        incubationYear: Number(newStartup.incubationYear),
+      }),
     });
     if (res.ok) {
       notify('Startup added.', 'success');
@@ -512,6 +712,12 @@ export function AdminSections({
         description: '',
         stage: 'pre_incubation',
         teamSize: 2,
+        incubationYear: new Date().getFullYear(),
+        founderNames: '',
+        logoUrl: '',
+        isFeatured: false,
+        approvalStatus: 'approved',
+        isActive: true,
         isPublic: true,
       });
       loadSection();
@@ -528,6 +734,52 @@ export function AdminSections({
     if (res.ok) {
       notify('Startup updated.', 'success');
       loadSection();
+    }
+  };
+
+  const updateStartupFields = async (id: number, patch: Record<string, unknown>) => {
+    const res = await authFetch(`/api/startups/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      notify('Startup record updated.', 'success');
+      loadSection();
+    } else {
+      notify('Could not update startup.', 'error');
+    }
+  };
+
+  const saveEditStartup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingStartup) return;
+    const res = await authFetch(`/api/startups/${editingStartup.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: editingStartup.name,
+        domain: editingStartup.domain,
+        description: editingStartup.description,
+        founderNames: editingStartup.founderNames,
+        incubationYear: editingStartup.incubationYear ? Number(editingStartup.incubationYear) : null,
+        logoUrl: editingStartup.logoUrl,
+      }),
+    });
+    if (res.ok) {
+      notify('Startup details updated.', 'success');
+      setEditingStartup(null);
+      loadSection();
+    } else {
+      notify('Could not update startup details.', 'error');
+    }
+  };
+
+  const deleteStartup = async (id: number, name: string) => {
+    const res = await authFetch(`/api/startups/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      notify(`Removed startup "${name}".`, 'success');
+      loadSection();
+    } else {
+      notify('Could not remove startup.', 'error');
     }
   };
 
@@ -659,7 +911,12 @@ export function AdminSections({
     e.preventDefault();
     const res = await authFetch('/api/events', {
       method: 'POST',
-      body: JSON.stringify({ ...newEvent, capacity: Number(newEvent.capacity) }),
+      body: JSON.stringify({
+        ...newEvent,
+        capacity: Number(newEvent.capacity) || 50,
+        teamSizeMin: Number(newEvent.teamSizeMin) || 1,
+        teamSizeMax: Number(newEvent.teamSizeMax) || 4,
+      }),
     });
     if (res.ok) {
       notify('Event published.', 'success');
@@ -670,7 +927,16 @@ export function AdminSections({
         eventDate: '2027-03-10',
         eventTime: '10:00 AM',
         venue: 'AIF Seminar Hall',
+        onlineLink: '',
         capacity: 80,
+        registrationOpenDate: '',
+        registrationCloseDate: '',
+        eligibility: 'Open to students, founders & innovators',
+        teamSizeMin: 1,
+        teamSizeMax: 4,
+        terms: '',
+        contactDetails: 'aif@act.edu.in',
+        imageUrl: '',
       });
       loadSection();
     }
@@ -757,7 +1023,7 @@ export function AdminSections({
   };
 
   const downloadReport = (
-    kind: 'users' | 'startups' | 'visitors' | 'finance',
+    kind: 'users' | 'startups' | 'visitors' | 'finance' | 'agreements' | 'startupReports',
     format: 'csv' | 'excel' | 'pdf',
   ) => {
     if (!reportsData) return;
@@ -806,6 +1072,27 @@ export function AdminSections({
         f.category,
         Number(f.amount),
         f.status,
+      ]);
+    } else if (kind === 'agreements') {
+      title = 'AIF Agreements & Signatures Report';
+      headers = ['Agreement Code', 'Title', 'Status', 'Signer Name', 'Method', 'Signed Date'];
+      rows = (reportsData.agreements || []).map((ag: any) => [
+        ag.agreementCode,
+        ag.title,
+        ag.status,
+        ag.signerName || 'Pending',
+        ag.signatureMethod || '—',
+        ag.signedAt ? formatDate(ag.signedAt) : '—',
+      ]);
+    } else if (kind === 'startupReports') {
+      title = 'AIF Startup Progress Reports';
+      headers = ['Startup', 'Type', 'Period Label', 'Status', 'Submitted'];
+      rows = (reportsData.startupReports || []).map((sr: any) => [
+        sr.startupName || sr.startupId,
+        sr.reportType,
+        sr.periodLabel,
+        sr.status,
+        sr.createdAt ? formatDate(sr.createdAt) : '—',
       ]);
     }
     if (format === 'csv') exportToCsv(`aif_${kind}_report`, headers, rows);
@@ -924,6 +1211,10 @@ export function AdminSections({
               { label: 'Currently Inside Campus', value: overview.stats.currentlyInside, icon: UserCheck },
               { label: 'Active Visitors', value: overview.stats.currentVisitors, icon: ShieldCheck },
               { label: 'Pending Facility Bookings', value: overview.stats.pendingBookings, icon: Building2 },
+              { label: 'Pending Doc Verifications', value: overview.stats.pendingDocVerifications ?? 0, icon: ShieldCheck },
+              { label: 'Pending Agreements', value: overview.stats.pendingAgreements ?? 0, icon: FileText },
+              { label: 'Signed Agreements', value: overview.stats.signedAgreements ?? 0, icon: CheckCircle2 },
+              { label: 'Progress Reports', value: overview.stats.progressReportsCount ?? 0, icon: Activity },
             ].map((kpi) => {
               const Icon = kpi.icon;
               return (
@@ -1492,6 +1783,7 @@ export function AdminSections({
                 <tr>
                   <th className="px-4 py-3">Code</th>
                   <th className="px-4 py-3">Startup / Applicant</th>
+                  <th className="px-4 py-3">PAN &amp; Docs</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Workflow Actions</th>
                 </tr>
@@ -1499,8 +1791,13 @@ export function AdminSections({
               <tbody className="divide-y divide-hairline">
                 {applications.map((app) => (
                   <tr key={app.id}>
-                    <td className="px-4 py-3 font-mono text-xs tabular-nums">
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums whitespace-nowrap">
                       {app.applicationCode}
+                      {app.applicantType && (
+                        <span className="block font-sans text-[11px] text-ink-muted">
+                          {APPLICANT_TYPE_LABELS[app.applicantType] || humanize(app.applicantType)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-navy-900">
@@ -1509,11 +1806,35 @@ export function AdminSections({
                       <p className="text-xs text-ink-muted">
                         {app.applicantName} · {app.step1Details?.domain}
                       </p>
+                      {app.meetingScheduledAt && (
+                        <p className="text-[11px] text-royal-600 mt-0.5">
+                          Meeting: {app.meetingScheduledAt}
+                        </p>
+                      )}
                     </td>
-                    <td className={`px-4 py-3 text-xs font-semibold ${statusColorClass(app.status)}`}>
+                    <td className="px-4 py-3 text-[11px] space-y-1 whitespace-nowrap">
+                      <div className="font-mono text-ink-secondary">
+                        {app.panNumberMasked || 'No PAN'}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`font-semibold ${statusColorClass(app.panVerifiedStatus || 'pending')}`}>
+                          PAN: {humanize(app.panVerifiedStatus || 'pending')}
+                        </span>
+                        <span className={`font-semibold ${statusColorClass(app.docVerifiedStatus || 'pending')}`}>
+                          Doc: {humanize(app.docVerifiedStatus || 'pending')}
+                        </span>
+                      </div>
+                    </td>
+                    <td className={`px-4 py-3 text-xs font-semibold whitespace-nowrap ${statusColorClass(app.status)}`}>
                       {APP_STATUS_LABELS[app.status] || humanize(app.status)}
                     </td>
                     <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        onClick={() => openVerifyApp(app)}
+                        className="text-xs font-semibold text-navy-900 hover:underline cursor-pointer"
+                      >
+                        Verify / Assign
+                      </button>
                       <button
                         onClick={() => setSelectedApp(app)}
                         className="text-xs font-semibold text-royal-600 hover:underline cursor-pointer"
@@ -1521,10 +1842,30 @@ export function AdminSections({
                         Evaluate
                       </button>
                       <button
+                        onClick={() => generateAgreementForApp(app.id)}
+                        className="text-xs font-semibold text-amber-700 hover:underline cursor-pointer"
+                      >
+                        Send Agreement
+                      </button>
+                      <button
                         onClick={() => advanceAppStage(app.id, 'committee_evaluation')}
                         className="text-xs text-ink-secondary hover:text-navy-900 cursor-pointer"
                       >
-                        Send to Committee
+                        Committee
+                      </button>
+                      <button
+                        onClick={() => printApplicationAnnexure1(app)}
+                        className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-navy-900 cursor-pointer"
+                        title="Print Annexure 1 PDF"
+                      >
+                        <Printer className="w-3 h-3" /> Annexure 1
+                      </button>
+                      <button
+                        onClick={() => printApplicationIpWorksheet(app)}
+                        className="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-navy-900 cursor-pointer"
+                        title="Print IP Declaration Worksheet PDF"
+                      >
+                        <Printer className="w-3 h-3" /> IP Sheet
                       </button>
                       <button
                         onClick={() => advanceAppStage(app.id, 'approved', true)}
@@ -1537,7 +1878,7 @@ export function AdminSections({
                 ))}
                 {applications.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-10 text-center text-ink-muted">
+                    <td colSpan={5} className="px-4 py-10 text-center text-ink-muted">
                       No startup applications in queue.
                     </td>
                   </tr>
@@ -1545,6 +1886,113 @@ export function AdminSections({
               </tbody>
             </table>
           </div>
+
+          {verifyTarget && (
+            <form
+              onSubmit={saveVerifyApp}
+              className="bg-surface border border-hairline rounded-2xl p-6 space-y-4 shadow-sm"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-base font-bold text-navy-900">
+                    Verify, Assign &amp; Schedule: {verifyTarget.applicationCode}
+                  </h3>
+                  <p className="text-xs text-ink-muted">
+                    {verifyTarget.step1Details?.startupName} · Masked PAN: {verifyTarget.panNumberMasked || 'Not provided'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVerifyTarget(null)}
+                  className="text-xs text-ink-muted cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-semibold text-navy-900">PAN Verification</span>
+                  <select
+                    value={verifyForm.panVerifiedStatus}
+                    onChange={(e) =>
+                      setVerifyForm({ ...verifyForm, panVerifiedStatus: e.target.value as any })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="verified">Verified</option>
+                    <option value="correction_required">Correction Required</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-navy-900">Document Verification</span>
+                  <select
+                    value={verifyForm.docVerifiedStatus}
+                    onChange={(e) =>
+                      setVerifyForm({ ...verifyForm, docVerifiedStatus: e.target.value as any })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="verified">Verified</option>
+                    <option value="correction_required">Correction Required</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-navy-900">Assign Evaluator</span>
+                  <select
+                    value={verifyForm.assignedEvaluatorId}
+                    onChange={(e) =>
+                      setVerifyForm({ ...verifyForm, assignedEvaluatorId: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+                  >
+                    <option value="">Unassigned</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName} ({u.roles.map((r) => ROLE_LABELS[r] || r).join(', ')})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-semibold text-navy-900">Interview / Meeting Schedule</span>
+                  <input
+                    placeholder="e.g. 2027-01-15 11:00 AM — AIF Board Room"
+                    value={verifyForm.meetingScheduledAt}
+                    onChange={(e) =>
+                      setVerifyForm({ ...verifyForm, meetingScheduledAt: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-navy-900">Meeting Notes</span>
+                  <input
+                    placeholder="Optional agenda or panel notes"
+                    value={verifyForm.meetingNotes}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, meetingNotes: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+                  />
+                </label>
+              </div>
+              <textarea
+                rows={2}
+                placeholder="Correction request message (if filled, notifies applicant and marks Info Required)..."
+                value={verifyForm.correctionRequest}
+                onChange={(e) => setVerifyForm({ ...verifyForm, correctionRequest: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-hairline rounded-lg"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2 text-sm font-semibold text-white bg-navy-900 rounded-lg cursor-pointer"
+              >
+                Save Verification &amp; Assignment
+              </button>
+            </form>
+          )}
 
           {selectedApp && (
             <form
@@ -1749,7 +2197,7 @@ export function AdminSections({
                       </td>
                       <td className="px-4 py-3">
                         <select
-                          value={st.stage}
+                          value={st.stage || 'ideation'}
                           onChange={(e) => updateStartupStage(st.id, e.target.value)}
                           className="px-2.5 py-1.5 text-xs font-medium border border-hairline rounded-lg bg-surface"
                         >
@@ -1922,14 +2370,14 @@ export function AdminSections({
           >
             <input
               required
-              placeholder="Startup Name"
+              placeholder="Startup / Company Name"
               value={newStartup.name}
               onChange={(e) => setNewStartup({ ...newStartup, name: e.target.value })}
               className="px-3 py-2 text-sm border border-hairline rounded-lg"
             />
             <input
               required
-              placeholder="Domain"
+              placeholder="Domain / Industry"
               value={newStartup.domain}
               onChange={(e) => setNewStartup({ ...newStartup, domain: e.target.value })}
               className="px-3 py-2 text-sm border border-hairline rounded-lg"
@@ -1946,6 +2394,29 @@ export function AdminSections({
               ))}
             </select>
             <input
+              placeholder="Founder Name(s)"
+              value={newStartup.founderNames}
+              onChange={(e) => setNewStartup({ ...newStartup, founderNames: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              type="number"
+              min={2010}
+              max={2035}
+              placeholder="Incubation Year"
+              value={newStartup.incubationYear}
+              onChange={(e) =>
+                setNewStartup({ ...newStartup, incubationYear: Number(e.target.value) })
+              }
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Logo URL (optional)"
+              value={newStartup.logoUrl}
+              onChange={(e) => setNewStartup({ ...newStartup, logoUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
               required
               placeholder="Short Description"
               value={newStartup.description}
@@ -1960,24 +2431,105 @@ export function AdminSections({
             </button>
           </form>
 
+          {editingStartup && (
+            <form
+              onSubmit={saveEditStartup}
+              className="bg-blue-50/60 border border-royal-200 rounded-2xl p-5 grid sm:grid-cols-3 gap-3 shadow-sm"
+            >
+              <div className="sm:col-span-3 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-navy-900">
+                  Edit Startup Details: {editingStartup.name}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingStartup(null)}
+                  className="text-xs font-semibold text-ink-muted hover:text-navy-900 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+              <input
+                required
+                placeholder="Startup Name"
+                value={editingStartup.name}
+                onChange={(e) => setEditingStartup({ ...editingStartup, name: e.target.value })}
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                required
+                placeholder="Domain"
+                value={editingStartup.domain}
+                onChange={(e) => setEditingStartup({ ...editingStartup, domain: e.target.value })}
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                placeholder="Incubation Year"
+                type="number"
+                value={editingStartup.incubationYear}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, incubationYear: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                placeholder="Founder Names"
+                value={editingStartup.founderNames}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, founderNames: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                placeholder="Logo Image URL"
+                value={editingStartup.logoUrl}
+                onChange={(e) => setEditingStartup({ ...editingStartup, logoUrl: e.target.value })}
+                className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                required
+                placeholder="Short Description"
+                value={editingStartup.description}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, description: e.target.value })
+                }
+                className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold text-white bg-royal-600 hover:bg-royal-700 rounded-lg cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </form>
+          )}
+
           <div className="bg-surface border border-hairline rounded-2xl overflow-x-auto shadow-sm">
             <table className="w-full text-sm text-left">
               <thead className="bg-surface-muted text-xs text-ink-secondary">
                 <tr>
-                  <th className="px-4 py-3">Startup</th>
-                  <th className="px-4 py-3">Domain</th>
+                  <th className="px-4 py-3">Startup / Founders</th>
+                  <th className="px-4 py-3">Domain &amp; Year</th>
                   <th className="px-4 py-3">Lifecycle Stage</th>
-                  <th className="px-4 py-3">Public Listing</th>
+                  <th className="px-4 py-3">Approval</th>
+                  <th className="px-4 py-3 text-right">Homepage &amp; Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
                 {startups.map((st) => (
                   <tr key={st.id}>
-                    <td className="px-4 py-3 font-semibold text-navy-900">{st.name}</td>
-                    <td className="px-4 py-3 text-xs">{st.domain}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-navy-900">{st.name}</p>
+                      <p className="text-xs text-ink-muted">
+                        {st.founderNames || 'Founder not specified'}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <span className="block">{st.domain}</span>
+                      <span className="font-mono text-ink-muted">Cohort {st.incubationYear || '—'}</span>
+                    </td>
                     <td className="px-4 py-3">
                       <select
-                        value={st.stage}
+                        value={st.stage || 'ideation'}
                         onChange={(e) => updateStartupStage(st.id, e.target.value)}
                         className="px-2 py-1 text-xs border border-hairline rounded bg-surface"
                       >
@@ -1989,11 +2541,61 @@ export function AdminSections({
                       </select>
                     </td>
                     <td className="px-4 py-3">
+                      <select
+                        value={st.approvalStatus || 'approved'}
+                        onChange={(e) =>
+                          updateStartupFields(st.id, { approvalStatus: e.target.value })
+                        }
+                        className="px-2 py-1 text-xs border border-hairline rounded bg-surface"
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-3 whitespace-nowrap text-xs">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingStartup({
+                            id: st.id,
+                            name: st.name || '',
+                            domain: st.domain || '',
+                            description: st.description || '',
+                            founderNames: st.founderNames || '',
+                            incubationYear: st.incubationYear ? String(st.incubationYear) : '',
+                            logoUrl: st.logoUrl || '',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 font-semibold text-navy-900 hover:text-royal-600 cursor-pointer"
+                        title="Edit startup details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        onClick={() => updateStartupFields(st.id, { isFeatured: !st.isFeatured })}
+                        className={`font-semibold cursor-pointer ${st.isFeatured ? 'text-amber-700' : 'text-ink-muted hover:text-navy-900'}`}
+                      >
+                        {st.isFeatured ? 'Featured' : 'Feature'}
+                      </button>
+                      <button
+                        onClick={() => updateStartupFields(st.id, { isActive: st.isActive === false })}
+                        className={`font-semibold cursor-pointer ${st.isActive === false ? 'text-red-700' : 'text-emerald-700'}`}
+                      >
+                        {st.isActive === false ? 'Inactive' : 'Active'}
+                      </button>
                       <button
                         onClick={() => updateStartupStage(st.id, st.stage, !st.isPublic)}
-                        className="text-xs font-semibold text-royal-600 hover:underline cursor-pointer"
+                        className="font-semibold text-royal-600 hover:underline cursor-pointer"
                       >
-                        {st.isPublic ? 'Published (Hide)' : 'Hidden (Publish)'}
+                        {st.isPublic ? 'Published' : 'Hidden'}
+                      </button>
+                      <button
+                        onClick={() => deleteStartup(st.id, st.name)}
+                        className="inline-flex items-center text-red-700 hover:text-red-800 cursor-pointer"
+                        title="Delete startup"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
@@ -2334,14 +2936,14 @@ export function AdminSections({
         <div className="space-y-6">
           <form
             onSubmit={createEvent}
-            className="bg-surface border border-hairline rounded-2xl p-5 grid sm:grid-cols-3 gap-3 shadow-sm"
+            className="bg-surface border border-hairline rounded-2xl p-5 grid sm:grid-cols-4 gap-3 shadow-sm"
           >
             <input
               required
               placeholder="Event Title"
               value={newEvent.title}
               onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+              className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg"
             />
             <select
               value={newEvent.category}
@@ -2354,11 +2956,95 @@ export function AdminSections({
               <option>Pitch Day</option>
               <option>Seminar</option>
               <option>Training</option>
+              <option>Competition</option>
             </select>
             <input
+              type="number"
+              min={1}
+              placeholder="Capacity"
+              value={newEvent.capacity}
+              onChange={(e) => setNewEvent({ ...newEvent, capacity: Number(e.target.value) })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
               type="date"
+              title="Event Date"
               value={newEvent.eventDate}
               onChange={(e) => setNewEvent({ ...newEvent, eventDate: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Time (e.g. 10:00 AM)"
+              value={newEvent.eventTime}
+              onChange={(e) => setNewEvent({ ...newEvent, eventTime: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Venue"
+              value={newEvent.venue}
+              onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Online Meet Link (optional)"
+              value={newEvent.onlineLink}
+              onChange={(e) => setNewEvent({ ...newEvent, onlineLink: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <label className="text-[11px] text-ink-muted flex flex-col gap-0.5">
+              Reg. Open Date
+              <input
+                type="date"
+                value={newEvent.registrationOpenDate}
+                onChange={(e) =>
+                  setNewEvent({ ...newEvent, registrationOpenDate: e.target.value })
+                }
+                className="px-3 py-1.5 text-sm text-ink border border-hairline rounded-lg"
+              />
+            </label>
+            <label className="text-[11px] text-ink-muted flex flex-col gap-0.5">
+              Reg. Close Date
+              <input
+                type="date"
+                value={newEvent.registrationCloseDate}
+                onChange={(e) =>
+                  setNewEvent({ ...newEvent, registrationCloseDate: e.target.value })
+                }
+                className="px-3 py-1.5 text-sm text-ink border border-hairline rounded-lg"
+              />
+            </label>
+            <input
+              type="number"
+              min={1}
+              placeholder="Min Team Size"
+              value={newEvent.teamSizeMin}
+              onChange={(e) => setNewEvent({ ...newEvent, teamSizeMin: Number(e.target.value) })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg self-end"
+            />
+            <input
+              type="number"
+              min={1}
+              placeholder="Max Team Size"
+              value={newEvent.teamSizeMax}
+              onChange={(e) => setNewEvent({ ...newEvent, teamSizeMax: Number(e.target.value) })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg self-end"
+            />
+            <input
+              placeholder="Eligibility criteria"
+              value={newEvent.eligibility}
+              onChange={(e) => setNewEvent({ ...newEvent, eligibility: e.target.value })}
+              className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Contact details (email / phone)"
+              value={newEvent.contactDetails}
+              onChange={(e) => setNewEvent({ ...newEvent, contactDetails: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Banner Image URL (optional)"
+              value={newEvent.imageUrl}
+              onChange={(e) => setNewEvent({ ...newEvent, imageUrl: e.target.value })}
               className="px-3 py-2 text-sm border border-hairline rounded-lg"
             />
             <input
@@ -2367,6 +3053,12 @@ export function AdminSections({
               value={newEvent.description}
               onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
               className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              placeholder="Terms & guidelines (optional)"
+              value={newEvent.terms}
+              onChange={(e) => setNewEvent({ ...newEvent, terms: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
             />
             <button
               type="submit"
@@ -2379,16 +3071,163 @@ export function AdminSections({
             {events.map((ev) => (
               <div
                 key={ev.id}
-                className="bg-surface border border-hairline rounded-2xl p-5 shadow-sm"
+                className="bg-surface border border-hairline rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-3"
               >
-                <p className="text-xs text-ink-muted">
-                  {ev.category} · {formatDate(ev.eventDate)} · {ev.venue}
-                </p>
-                <h3 className="mt-1 font-display text-base font-bold text-navy-900">{ev.title}</h3>
-                <p className="mt-1.5 text-sm text-ink-secondary">{ev.description}</p>
+                <div className="space-y-1.5">
+                  <p className="text-xs text-ink-muted">
+                    {ev.category} · {formatDate(ev.eventDate)}
+                    {ev.eventTime ? ` (${ev.eventTime})` : ''} · {ev.venue}
+                  </p>
+                  <h3 className="font-display text-base font-bold text-navy-900">{ev.title}</h3>
+                  <p className="text-sm text-ink-secondary">{ev.description}</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-muted pt-1">
+                    {ev.registrationCloseDate && (
+                      <span>Closes: {formatDate(ev.registrationCloseDate)}</span>
+                    )}
+                    {ev.eligibility && <span>Eligibility: {ev.eligibility}</span>}
+                    {(ev.teamSizeMin || ev.teamSizeMax) && (
+                      <span>Team: {ev.teamSizeMin || 1}–{ev.teamSizeMax || 4}</span>
+                    )}
+                    {ev.onlineLink && (
+                      <a
+                        href={ev.onlineLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-royal-600 hover:underline font-medium"
+                      >
+                        Online Link
+                      </a>
+                    )}
+                  </div>
+                </div>
+                <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-ink-muted tabular-nums">
+                    Seats: {ev.registeredCount ?? 0} / {ev.capacity}
+                    {(ev.waitlistedCount ?? 0) > 0 ? ` (+${ev.waitlistedCount} waitlisted)` : ''}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openEventParticipants(ev)}
+                      className="inline-flex items-center gap-1 font-semibold text-navy-900 hover:text-royal-600 cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      Participants
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportEventParticipants(ev)}
+                      className="inline-flex items-center gap-1 font-semibold text-royal-600 hover:underline cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export
+                    </button>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
+
+          {managingEvent && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-navy-950/50 p-4">
+              <div className="bg-surface border border-hairline rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col shadow-xl">
+                <div className="px-6 py-4 border-b border-hairline flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-navy-900">
+                      {managingEvent.title} — Participants &amp; Attendance
+                    </h3>
+                    <p className="text-xs text-ink-muted">
+                      {managingEvent.category} · {formatDate(managingEvent.eventDate)} · Capacity {managingEvent.capacity}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => exportEventParticipants(managingEvent)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-royal-600 border border-hairline rounded-lg hover:bg-surface-muted cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export Excel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManagingEvent(null)}
+                      className="px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:text-navy-900 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-y-auto p-5">
+                  {loadingParticipants ? (
+                    <div className="h-32 bg-canvas rounded-xl animate-pulse" />
+                  ) : eventParticipants.length === 0 ? (
+                    <p className="text-sm text-ink-muted text-center py-10">
+                      No participants registered yet for this event.
+                    </p>
+                  ) : (
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-surface-muted text-xs text-ink-secondary">
+                        <tr>
+                          <th className="px-3 py-2.5">Participant</th>
+                          <th className="px-3 py-2.5">Team / Dept</th>
+                          <th className="px-3 py-2.5">Status</th>
+                          <th className="px-3 py-2.5">Certificate</th>
+                          <th className="px-3 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline">
+                        {eventParticipants.map((p) => (
+                          <tr key={p.id}>
+                            <td className="px-3 py-2.5">
+                              <p className="font-semibold text-navy-900">{p.fullName}</p>
+                              <p className="text-xs text-ink-muted">{p.email}</p>
+                            </td>
+                            <td className="px-3 py-2.5 text-xs text-ink-secondary">
+                              {p.teamName || 'Individual'} · {p.department || humanize(p.category || '')}
+                            </td>
+                            <td className={`px-3 py-2.5 text-xs font-semibold ${statusColorClass(p.status)}`}>
+                              {humanize(p.status)}
+                              {p.isWaitlisted ? ' (Waitlist)' : ''}
+                            </td>
+                            <td className="px-3 py-2.5 text-xs">
+                              <span className={p.certificateIssued ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
+                                {p.certificateIssued ? 'Issued' : 'Pending'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right space-x-2 whitespace-nowrap text-xs">
+                              {p.isWaitlisted && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateEventParticipant(managingEvent.id, p.id, { status: 'registered' })}
+                                  className="font-semibold text-royal-600 hover:underline cursor-pointer"
+                                >
+                                  Promote
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => updateEventParticipant(managingEvent.id, p.id, { status: 'attended' })}
+                                className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+                              >
+                                Mark Attended
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateEventParticipant(managingEvent.id, p.id, { certificateIssued: !p.certificateIssued })}
+                                className="font-semibold text-navy-900 hover:underline cursor-pointer"
+                              >
+                                {p.certificateIssued ? 'Revoke Cert' : 'Issue Cert'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2716,6 +3555,16 @@ export function AdminSections({
               title: 'Finance & Funding Report',
               count: reportsData?.finance?.length ?? 0,
             },
+            {
+              key: 'agreements' as const,
+              title: 'Agreements & Signatures Report',
+              count: reportsData?.agreements?.length ?? 0,
+            },
+            {
+              key: 'startupReports' as const,
+              title: 'Startup Progress Reports',
+              count: reportsData?.startupReports?.length ?? 0,
+            },
           ].map((r) => (
             <div
               key={r.key}
@@ -2821,8 +3670,21 @@ export function AdminSections({
               </div>
             ))}
           </div>
+          <AdminAppConfigSection />
         </div>
       )}
+
+      {/* AGREEMENTS & TEMPLATES */}
+      {section === 'agreements' && <AdminAgreementsSection user={currentUser} />}
+
+      {/* WEEKLY & MONTHLY PROGRESS REPORTS */}
+      {section === 'progress_reports' && <AdminProgressReportsSection />}
+
+      {/* HOMEPAGE GALLERY */}
+      {section === 'gallery' && <AdminGallerySection />}
+
+      {/* ANNOUNCEMENTS & RESOURCES */}
+      {section === 'announcements' && <AdminAnnouncementsSection />}
 
       {/* AUDIT LOGS */}
       {section === 'audit' && (

@@ -1,9 +1,12 @@
 import { count } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  agreementTemplates,
+  announcementsResources,
   assets,
   events,
   facilities,
+  galleryItems,
   industryPartners,
   mentors,
   publicContent,
@@ -419,6 +422,185 @@ async function runSeed(): Promise<void> {
           chargeExternalBookings: true,
           currency: 'INR',
         },
+      },
+      {
+        key: 'application_config',
+        value: {
+          requirePanDocument: true,
+          requireCompanyDocsIfRegistered: true,
+          additionalFields: [],
+        },
+      },
+    ]);
+  }
+
+  const existingTpls = await db.select({ name: agreementTemplates.name }).from(agreementTemplates);
+  const existingTplNames = new Set(existingTpls.map((t) => t.name));
+  const officialTemplates = [
+      {
+        name: 'AIF Official Startup Incubation Agreement (Policy v3.0)',
+        version: '3.0',
+        isActive: true,
+        bodyTemplate: `INCUBATION & INFRASTRUCTURE SUPPORT AGREEMENT
+(Governed by Agni Incubation Foundation Policy — Detailed Business Plan)
+
+Agreement Date: {{date}}
+Application Reference: {{application_code}}
+
+THIS AGREEMENT is executed between:
+1. AGNI INCUBATION FOUNDATION ("AIF"), a Section 8 Company under the Companies Act, 2013, promoted by Agni College of Technology (Autonomous), OMR, Thalambur, Chennai – 600 130 (Phone: 044 4997 2901, Email: aif@act.edu.in); AND
+2. {{startup_name}} ("Incubatee"), represented by its Authorised Founder / Director {{founder_name}} ({{email}}), operating in the domain of {{domain}} with a team size of {{team_size}} member(s) based in {{location}}.
+Applicant PAN (Masked Verification Reference): {{pan_masked}}.
+
+1. INCUBATION TENURE & EXTENSION
+Incubation support is granted for an initial period of TWO (2) YEARS from the date of execution. One (1) extension of up to SIX (6) MONTHS may be granted at the sole discretion of the Institute based on milestone performance and compliance.
+
+2. INFRASTRUCTURE, MENTORING & SUPPORT
+AIF provides access to pre-incubation / co-working space, conference facilities, AICTE-IDEA Lab prototyping & fabrication tools (3D printing, laser cutting, IoT & testing labs), high-speed internet, IP guidance, and industry linkages (including Garuda Aerospace, MiPhi Semiconductors Pvt. Ltd., Deepam Hospitals & NIKMED).
+It is mandatory for the Incubatee to select ONE (1) faculty member from ACT as mentor to guide product development; an optional industry mentor may also be selected from AIF's database.
+
+3. ANNUAL REGISTRATION FEE & CONSIDERATION
+• Annual Registration Fee: Rs. 3,000/- (Rupees Three Thousand only) payable at execution of this Agreement and thereafter within fifteen (15) days of the beginning of each year. Exempted for Students and Faculty Members of Agni College of Technology (ACT).
+• Consideration / Equity Participation: AIF charges service fees and/or obtains 2% to 5% equity in the incubated venture in exchange for infrastructure, seed funding support, mentoring, and IP services (exemptions may apply to ACT students/faculty as per AIF policy).
+
+4. SEED FUNDING & EXTERNAL FUNDING
+Registered companies may apply for AIF Seed Fund support after THREE (3) MONTHS from admission, subject to fund availability, merit evaluation, and Seed Fund Guidelines. Admission to AIF does not automatically entitle any company to Seed Funding.
+
+5. PERIODIC ASSESSMENT, ACCOUNTING & COMPLIANCE
+• The Incubatee shall submit an annual audited Profit & Loss Statement and unaudited quarterly activity reports, along with periodic (weekly/monthly) milestone updates on the AIF portal.
+• Books of accounts shall remain open for inspection by AIF's empanelled Chartered Accountants. Companies Act, 2013 compliances are binding, with quarterly compliance reporting mandatory.
+
+6. INTELLECTUAL PROPERTY RIGHTS & CONFIDENTIALITY (NDA)
+• The Incubatee must submit a complete IP Declaration Worksheet at admission disclosing all existing IP, contributors, third-party/open-source dependencies, and institutional resources.
+• Prior written approval from AIF is required to use any AIF/ACT patents, software, designs, or developed products. The Incubatee shall notify AIF of any student/faculty contributions, campus lab usage, or joint IP commercialization.
+• Both parties shall maintain strict confidentiality of business plans, technical data, and proprietary information, except where disclosure is required by law.
+
+7. EXIT & TERMINATION CONDITIONS
+An Incubatee company shall exit AIF upon: (a) completion of two years' stay (without approved extension); (b) underperformance or non-viability as determined by AIF; (c) irresolvable promoter disputes; (d) violation of any AIF policy; (e) merger, acquisition, amalgamation, or reorganization materially altering the company's profile; (f) change in promoters/founders without AIF concurrence; (g) change of more than 50% equity ownership without prior AIF approval; or (h) any other reason deemed necessary by AIF, whose decision shall be final.
+
+8. LIABILITY, ELIGIBILITY & CONFLICT OF INTEREST
+• The Incubatee is solely responsible for its business operations, statutory obligations, taxes, employment matters, and contractual liabilities. AIF bears no liability for independent incubatee activities.
+• Government employees require a valid No Objection Certificate (NOC). Ventures engaged primarily in imparting educational/vocational training courses are ineligible.
+• Any actual or potential conflict of interest must be disclosed immediately; the decision of the Institute's competent authority shall be final and binding.
+
+IN WITNESS WHEREOF, both parties accept and execute this Agreement through verified electronic signature or signed hardcopy uploaded to the official AIF repository.
+
+For Agni Incubation Foundation (AIF): CEO / Authorised Signatory
+For {{startup_name}}: {{founder_name}}`,
+      },
+      {
+        name: 'AIF Non-Disclosure & IP Confidentiality Agreement (NDA)',
+        version: '1.0',
+        isActive: true,
+        bodyTemplate: `MUTUAL NON-DISCLOSURE & IP CONFIDENTIALITY AGREEMENT
+
+Date: {{date}}
+Application Reference: {{application_code}}
+
+Between AGNI INCUBATION FOUNDATION ("AIF"), OMR, Thalambur, Chennai – 600 130, and {{startup_name}} (represented by {{founder_name}}, {{email}}).
+
+1. CONFIDENTIAL INFORMATION
+All business plans, Annexure 1 submissions, financial projections, technical documentation, prototypes, source code, and IP Declaration Worksheets disclosed during evaluation and incubation shall be treated as strictly confidential.
+
+2. PERMITTED USE
+Information shall be accessed solely by authorized AIF personnel, faculty mentors, and Evaluation Committee members for evaluation, mentoring, and incubation governance.
+
+3. EXCLUSIONS & LEGAL REQUIREMENT
+Neither party shall disclose confidential information to third parties without prior written consent, except where required by applicable law, statutory audit, or government regulatory authority.
+
+4. IP OWNERSHIP CLARIFICATION
+Disclosure under this NDA does not grant, transfer, or assign ownership of any Intellectual Property unless mutually agreed in writing under a separate IP licensing or assignment agreement.
+
+For Agni Incubation Foundation: CEO / Authorised Signatory
+For {{startup_name}}: {{founder_name}}`,
+      },
+  ];
+  const missingTemplates = officialTemplates.filter((t) => !existingTplNames.has(t.name));
+  if (missingTemplates.length > 0) {
+    await db.insert(agreementTemplates).values(missingTemplates);
+  }
+
+  const [galCount] = await db.select({ value: count() }).from(galleryItems);
+  if ((galCount?.value ?? 0) === 0) {
+    await db.insert(galleryItems).values([
+      {
+        title: 'AIF Innovation Center Campus',
+        caption: 'Agni College of Technology incubation hub and founder workspace.',
+        category: 'Campus',
+        imageUrl: '/src/assets/images/hero_aif_innovation_1798017279528.jpg',
+        eventDate: '2026-10-12',
+        sortOrder: 1,
+        isActive: true,
+      },
+      {
+        title: 'AICTE-IDEA Lab Prototyping Sprint',
+        caption: 'Hands-on 3D printing, laser cutting, and PCB hardware fabrication.',
+        category: 'Labs',
+        imageUrl: '/src/assets/images/facility_idealab_1798017278113.jpg',
+        eventDate: '2026-11-04',
+        sortOrder: 2,
+        isActive: true,
+      },
+      {
+        title: 'Founder Co-Working Lounge',
+        caption: 'Dedicated collaboration bays and mentoring tables for startup cohorts.',
+        category: 'Facilities',
+        imageUrl: '/src/assets/images/facility_coworking_1798017281493.jpg',
+        eventDate: '2026-11-19',
+        sortOrder: 3,
+        isActive: true,
+      },
+      {
+        title: 'IoT & Robotics Validation Floor',
+        caption: 'Precision testing benches for edge AI and industrial robotics teams.',
+        category: 'Hardware',
+        imageUrl: '/src/assets/images/facility_iot_lab_1798017277013.jpg',
+        eventDate: '2026-11-28',
+        sortOrder: 4,
+        isActive: true,
+      },
+      {
+        title: 'Annual Demo Day & Investor Connect',
+        caption: 'Incubated founders pitching live prototypes to investors and industry leaders.',
+        category: 'Events',
+        imageUrl: '/src/assets/images/event_pitch_day_1798017279849.jpg',
+        eventDate: '2026-12-10',
+        sortOrder: 5,
+        isActive: true,
+      },
+    ]);
+  }
+
+  const [annCount] = await db.select({ value: count() }).from(announcementsResources);
+  if ((annCount?.value ?? 0) === 0) {
+    await db.insert(announcementsResources).values([
+      {
+        title: 'Startup Incubation Cohort 2027 — Guidelines & Procedure',
+        category: 'guideline',
+        body: 'All Agni College students, external student teams, individual innovators, and existing startups may apply via the Startup Incubation Application wizard. Complete founder details, masked PAN verification, business plan, and IP declaration before submitting.',
+        targetAudience: 'all',
+        isPublished: true,
+      },
+      {
+        title: 'Mandatory Document Checklist for Incubation Approval',
+        category: 'document_req',
+        body: 'Prepare: (1) Founder government ID / PAN verification copy, (2) Team resumes or institutional ID, (3) Pitch deck or concise business plan, (4) Certificate of Incorporation / LLP deed if already registered, and (5) Signed IP disclosure declaration.',
+        targetAudience: 'startups',
+        isPublished: true,
+      },
+      {
+        title: 'AICTE-IDEA Lab Safety & Equipment Booking Rules',
+        category: 'rules',
+        body: 'Lab access requires an active AIF QR Digital ID and an approved facility booking slot. Report equipment anomalies to technical staff immediately after use.',
+        targetAudience: 'students',
+        isPublished: true,
+      },
+      {
+        title: 'Weekly & Monthly Startup Progress Reporting Policy',
+        category: 'procedure',
+        body: 'Approved incubated startups must submit weekly activity updates and comprehensive monthly progress reports through the Incubated Startup Dashboard for mentor and evaluator review.',
+        targetAudience: 'startups',
+        isPublished: true,
       },
     ]);
   }
