@@ -32,14 +32,14 @@
   --color-ink: #123458;
   --color-ink-secondary: #37577a;
   --color-ink-muted: #5b7491;
-  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-body: "Public Sans", system-ui, sans-serif;
+  --font-display: Arial, Helvetica, sans-serif;
+  --font-body: Arial, Helvetica, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
 @layer base {
   html {
-    font-family: var(--font-body);
+    font-family: Arial, Helvetica, sans-serif;
     color: var(--color-ink);
     background-color: var(--color-canvas);
     scroll-behavior: smooth;
@@ -117,8 +117,114 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aif-marquee-track {
-    animation: none;
+  .aif-marquee-track,
+  .aif-carousel-track,
+  .aif-float-y,
+  .aif-float-diag,
+  .aif-spin-slow {
+    animation: none !important;
   }
 }
 
+/* Smooth GPU-composited floating innovation elements */
+@keyframes aif-float-y {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) rotate(3deg);
+  }
+}
+
+@keyframes aif-float-diag {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(10px, -16px, 0) rotate(4deg);
+  }
+}
+
+@keyframes aif-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.aif-float-y {
+  animation: aif-float-y 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aif-float-diag {
+  animation: aif-float-diag 9.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aif-spin-slow {
+  animation: aif-spin-slow 24s linear infinite;
+  will-change: transform;
+}
+
+/* Hide scrollbars cleanly for horizontal touch carousels */
+.aif-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.aif-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Continuous logo carousel */
+@keyframes aif-carousel-slide {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.aif-carousel-track {
+  display: flex;
+  width: max-content;
+  animation: aif-carousel-slide 34s linear infinite;
+  will-change: transform;
+}
+
+.aif-carousel-wrap:hover .aif-carousel-track,
+.aif-carousel-wrap:focus-within .aif-carousel-track {
+  animation-play-state: paused;
+}
+
+/* Skeleton shimmer */
+@keyframes aif-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.aif-skeleton {
+  background: linear-gradient(90deg, #e8f0f8 25%, #f5f9fd 50%, #e8f0f8 75%);
+  background-size: 200% 100%;
+  animation: aif-shimmer 1.6s ease-in-out infinite;
+}
+
+/* iOS-inspired frosted floating navigation bar */
+.aif-glass-nav {
+  background: rgba(30, 80, 134, 0.9);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
+}
+
+.aif-glass-dock {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+}

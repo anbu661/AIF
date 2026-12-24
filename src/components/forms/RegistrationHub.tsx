@@ -106,6 +106,10 @@ const EMPTY_FORM: Record<string, string> = {
   domain: 'AI & Emerging Technologies',
   companyRegStatus: 'Pre-Incorporation',
   website: '',
+  companyLinkedinUrl: '',
+  companyLogoUrl: '',
+  founderLinkedinUrl: '',
+  founderPortfolioUrl: '',
   description: '',
   problemStatement: '',
   proposedSolution: '',
@@ -253,6 +257,23 @@ export function RegistrationHub({
       }
       if (selectedCategory === 'mentor' && !form.organization.trim()) {
         errs.organization = 'Organization / company is required.';
+      }
+      if ((selectedCategory === 'startup_founder' || selectedCategory === 'existing_company')) {
+        const isHttp = (v: string) => {
+          const t = v.trim();
+          if (!t) return true;
+          try {
+            const u = new URL(t);
+            return u.protocol === 'http:' || u.protocol === 'https:';
+          } catch {
+            return false;
+          }
+        };
+        if (!isHttp(form.website)) errs.website = 'Must start with https:// or http://';
+        if (!isHttp(form.companyLinkedinUrl)) errs.companyLinkedinUrl = 'Must be a valid https:// URL';
+        if (!isHttp(form.companyLogoUrl)) errs.companyLogoUrl = 'Must be a valid https:// image URL';
+        if (!isHttp(form.founderLinkedinUrl)) errs.founderLinkedinUrl = 'Must be a valid https:// URL';
+        if (!isHttp(form.founderPortfolioUrl)) errs.founderPortfolioUrl = 'Must be a valid https:// URL';
       }
     }
     if (step === 3 && selectedCategory === 'visitor' && !form.visitPurpose.trim()) {
@@ -708,6 +729,31 @@ export function RegistrationHub({
                         <input placeholder="e.g. U72900TN2024PTC123456" value={form.organization} onChange={(e) => setField('organization', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg font-mono" />
                       </div>
                     )}
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Company Website URL</label>
+                      <input type="url" placeholder="https://yourcompany.com" value={form.website} onChange={(e) => setField('website', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      {errors.website && <p className="text-xs text-red-700 mt-1">{errors.website}</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Company LinkedIn URL</label>
+                      <input type="url" placeholder="https://linkedin.com/company/..." value={form.companyLinkedinUrl} onChange={(e) => setField('companyLinkedinUrl', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      {errors.companyLinkedinUrl && <p className="text-xs text-red-700 mt-1">{errors.companyLinkedinUrl}</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Founder LinkedIn URL</label>
+                      <input type="url" placeholder="https://linkedin.com/in/..." value={form.founderLinkedinUrl} onChange={(e) => setField('founderLinkedinUrl', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      {errors.founderLinkedinUrl && <p className="text-xs text-red-700 mt-1">{errors.founderLinkedinUrl}</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Founder Portfolio / Website</label>
+                      <input type="url" placeholder="https://..." value={form.founderPortfolioUrl} onChange={(e) => setField('founderPortfolioUrl', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      {errors.founderPortfolioUrl && <p className="text-xs text-red-700 mt-1">{errors.founderPortfolioUrl}</p>}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">Company Logo URL (optional)</label>
+                      <input type="url" placeholder="https://.../logo.png" value={form.companyLogoUrl} onChange={(e) => setField('companyLogoUrl', e.target.value)} className="w-full px-3.5 py-2.5 text-sm border border-hairline rounded-lg" />
+                      {errors.companyLogoUrl && <p className="text-xs text-red-700 mt-1">{errors.companyLogoUrl}</p>}
+                    </div>
                   </>
                 )}
 

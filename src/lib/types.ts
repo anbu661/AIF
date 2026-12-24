@@ -14,6 +14,12 @@ export interface UserProfile {
   designation: string | null;
   college: string | null;
   organization: string | null;
+  linkedinUrl?: string | null;
+  portfolioUrl?: string | null;
+  companyWebsiteUrl?: string | null;
+  githubUrl?: string | null;
+  otherLinks?: string | null;
+  showSocialLinks?: boolean;
   status: string;
   roles: string[];
   createdAt?: string;
@@ -43,6 +49,11 @@ export interface Startup {
   registrationStatus: string | null;
   location: string | null;
   website: string | null;
+  linkedinUrl?: string | null;
+  founderLinkedinUrl?: string | null;
+  founderWebsiteUrl?: string | null;
+  cohortType?: string;
+  sortOrder?: number;
   description: string;
   productDetails: string | null;
   achievements: string | null;

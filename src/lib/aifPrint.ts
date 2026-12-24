@@ -33,7 +33,7 @@ export function printAifDocument(title: string, innerHtml: string, subtitle?: st
     @page { size: A4; margin: 14mm 14mm 16mm 14mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: Georgia, "Times New Roman", serif;
+      font-family: Arial, Helvetica, sans-serif;
       color: #123458;
       margin: 0;
       padding: 0;
@@ -51,7 +51,7 @@ export function printAifDocument(title: string, innerHtml: string, subtitle?: st
       margin-bottom: 14px;
       font-family: Arial, Helvetica, sans-serif;
     }
-    .lh-logo { width: 62px; height: 62px; object-fit: contain; }
+    .lh-logo { width: 108px; height: 64px; object-fit: contain; }
     .lh-center { flex: 1; text-align: center; }
     .lh-title { font-size: 19px; font-weight: 800; color: #1e5086; margin: 0; letter-spacing: 0.3px; }
     .lh-legal { font-size: 10.5px; font-weight: 700; color: #c8102e; margin: 2px 0; }
@@ -80,7 +80,7 @@ export function printAifDocument(title: string, innerHtml: string, subtitle?: st
       background: #ffcc00;
       color: #164473;
       text-align: center;
-      font-family: Georgia, serif;
+      font-family: Arial, Helvetica, sans-serif;
       font-weight: 700;
       font-size: 13px;
       padding: 5px;

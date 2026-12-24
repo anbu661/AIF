@@ -25,31 +25,60 @@ const FALLBACK_PUBLIC_DATA: PublicBootstrapData = {
   stats: { startupsCount: 0, mentorsCount: 0, facilitiesCount: 0, eventsCount: 0 },
 };
 
+const BOOTSTRAP_CACHE_KEY = 'aif_public_bootstrap_v2';
+
+function readCachedBootstrap(): PublicBootstrapData | null {
+  try {
+    const raw = sessionStorage.getItem(BOOTSTRAP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: PublicBootstrapData; ts?: number };
+    if (parsed?.data && Array.isArray(parsed.data.startups)) return parsed.data;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function AifApplication() {
   const { notify } = useToast();
 
   // Real readiness state for the uploaded AIF video loader (NO fixed timer)
   const [authReady, setAuthReady] = useState(false);
-  const [bootstrapReady, setBootstrapReady] = useState(false);
+  const [bootstrapReady, setBootstrapReady] = useState<boolean>(() => Boolean(readCachedBootstrap()));
+  const [bootstrapLoading, setBootstrapLoading] = useState<boolean>(() => !readCachedBootstrap());
+  const [bootstrapError, setBootstrapError] = useState<string>('');
   const [fontsReady, setFontsReady] = useState(false);
+  const [loaderRevealing, setLoaderRevealing] = useState(false);
   const [loaderDismissed, setLoaderDismissed] = useState(false);
 
   const [view, setView] = useState<AppView>('public');
   const [portalInitialMode, setPortalInitialMode] = useState<'admin' | 'security' | 'member' | undefined>(undefined);
   const [publicPage, setPublicPage] = useState<PublicPageKey>('home');
   const [registerCategory, setRegisterCategory] = useState<string | undefined>(undefined);
-  const [publicData, setPublicData] = useState<PublicBootstrapData>(FALLBACK_PUBLIC_DATA);
+  const [publicData, setPublicData] = useState<PublicBootstrapData>(
+    () => readCachedBootstrap() || FALLBACK_PUBLIC_DATA,
+  );
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
 
   const fetchPublicBootstrap = useCallback(async () => {
+    setBootstrapError('');
     try {
       const res = await fetch('/api/public/bootstrap');
       if (res.ok) {
-        setPublicData(await res.json());
+        const fresh = (await res.json()) as PublicBootstrapData;
+        setPublicData(fresh);
+        try {
+          sessionStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({ data: fresh, ts: Date.now() }));
+        } catch {
+          // Ignore quota errors cleanly
+        }
+      } else {
+        setBootstrapError('Unable to load the latest updates from the server.');
       }
     } catch {
-      // Keep fallback structure so app still mounts gracefully
+      setBootstrapError('Connection issue while refreshing content. Showing saved data.');
     } finally {
+      setBootstrapLoading(false);
       setBootstrapReady(true);
     }
   }, []);
@@ -133,14 +162,25 @@ function AifApplication() {
       {!loaderDismissed && (
         <LoadingScreen
           isReady={isAppReady}
+          onStartReveal={() => setLoaderRevealing(true)}
           onFadeComplete={() => setLoaderDismissed(true)}
         />
       )}
 
-      <div className={loaderDismissed ? 'opacity-100' : 'opacity-0 pointer-events-none select-none'}>
+      <div
+        aria-hidden={!loaderRevealing && !loaderDismissed}
+        className={`transition-opacity duration-700 ease-out ${
+          loaderRevealing || loaderDismissed
+            ? 'opacity-100'
+            : 'opacity-0 pointer-events-none select-none'
+        } ${!loaderDismissed ? 'pointer-events-none select-none' : ''}`}
+      >
         {view === 'public' && (
           <PublicSite
             data={publicData}
+            loading={bootstrapLoading}
+            loadError={bootstrapError}
+            onRetryLoad={fetchPublicBootstrap}
             currentUser={currentUser}
             activePage={publicPage}
             onNavigate={setPublicPage}

@@ -1,25 +1,42 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Brain,
+  Building2,
+  Calendar,
   Cog,
+  Compass,
+  ExternalLink,
+  Globe,
+  GraduationCap,
   Handshake,
   HeartPulse,
+  Home,
+  Images,
+  Info,
   Lightbulb,
+  Linkedin,
   Mail,
   MapPin,
   Menu,
   Phone,
+  RefreshCw,
   Rocket,
   Sprout,
+  Target,
   Trophy,
   X,
 } from 'lucide-react';
 import type { PublicBootstrapData, UserProfile } from '../../lib/types.ts';
 import { STAGE_LABELS } from '../../lib/types.ts';
 import { formatDate } from '../../lib/utils.ts';
-import { AIF_LOGO_PATH } from '../ui/LoadingScreen.tsx';
+import { normalizeSafeUrl } from '../../lib/url.ts';
+import { AifLetterheadHeader } from '../ui/AifLetterhead.tsx';
+import { FloatingInnovationBg } from '../ui/FloatingInnovationBg.tsx';
+import { AnimatedCounter, ScrollReveal } from '../ui/ScrollReveal.tsx';
+import { CardsSkeletonRow } from '../ui/SkeletonLoaders.tsx';
 import { SmartImage } from '../ui/SmartImage.tsx';
+import { StartupLogoCarousel } from '../ui/StartupLogoCarousel.tsx';
 import { useToast } from '../ui/Toast.tsx';
 
 export type PublicPageKey =
@@ -35,6 +52,9 @@ export type PublicPageKey =
 
 interface PublicSiteProps {
   data: PublicBootstrapData;
+  loading?: boolean;
+  loadError?: string;
+  onRetryLoad?: () => void;
   currentUser: UserProfile | null;
   activePage: PublicPageKey;
   onNavigate: (page: PublicPageKey) => void;
@@ -45,7 +65,7 @@ interface PublicSiteProps {
   onOpenAdminLogin: () => void;
 }
 
-const HERO_IMG = '/src/assets/images/hero_aif_innovation_1798017279528.jpg';
+const HERO_IMG = '/assets/aistudio/images_19ef75b3.jpg';
 const IDEA_LAB_IMG = '/src/assets/images/facility_idealab_1798017278113.jpg';
 const COWORK_IMG = '/src/assets/images/facility_coworking_1798017281493.jpg';
 const IOT_IMG = '/src/assets/images/facility_iot_lab_1798017277013.jpg';
@@ -119,6 +139,9 @@ const PROGRAMS_LIST = [
 
 export function PublicSite({
   data,
+  loading = false,
+  loadError = '',
+  onRetryLoad,
   currentUser,
   activePage,
   onNavigate,
@@ -131,6 +154,7 @@ export function PublicSite({
   const { notify } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [startupDomainFilter, setStartupDomainFilter] = useState('All');
+  const [startupCohortFilter, setStartupCohortFilter] = useState<'all' | 'current' | 'graduated'>('all');
   const [startupQuery, setStartupQuery] = useState('');
 
   const [contactForm, setContactForm] = useState({
@@ -147,17 +171,37 @@ export function PublicSite({
   const missionCms = data.content.find((c) => c.key === 'mission');
   const visionCms = data.content.find((c) => c.key === 'vision');
 
-  const domains = ['All', ...Array.from(new Set(data.startups.map((s) => s.domain)))];
-  const filteredStartups = data.startups.filter((s) => {
-    const matchesDomain = startupDomainFilter === 'All' || s.domain === startupDomainFilter;
+  const isGraduatedStartup = (s: PublicBootstrapData['startups'][number]) =>
+    s.cohortType === 'graduated' || s.stage === 'graduated';
+
+  const currentStartups = useMemo(
+    () => data.startups.filter((s) => !isGraduatedStartup(s)),
+    [data.startups],
+  );
+  const graduatedStartups = useMemo(
+    () => data.startups.filter((s) => isGraduatedStartup(s)),
+    [data.startups],
+  );
+
+  const domains = useMemo(
+    () => ['All', ...Array.from(new Set(data.startups.map((s) => s.domain)))],
+    [data.startups],
+  );
+  const filteredStartups = useMemo(() => {
     const q = startupQuery.trim().toLowerCase();
-    const matchesQ =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q) ||
-      s.domain.toLowerCase().includes(q);
-    return matchesDomain && matchesQ;
-  });
+    return data.startups.filter((s) => {
+      const matchesDomain = startupDomainFilter === 'All' || s.domain === startupDomainFilter;
+      const matchesCohort =
+        startupCohortFilter === 'all' ||
+        (startupCohortFilter === 'graduated' ? isGraduatedStartup(s) : !isGraduatedStartup(s));
+      const matchesQ =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q) ||
+        s.domain.toLowerCase().includes(q);
+      return matchesDomain && matchesCohort && matchesQ;
+    });
+  }, [data.startups, startupDomainFilter, startupCohortFilter, startupQuery]);
 
   const handleContactSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -183,13 +227,22 @@ export function PublicSite({
     }
   };
 
-  const navItems: { key: PublicPageKey; label: string }[] = [
-    { key: 'about', label: 'About' },
-    { key: 'facilities', label: 'Facilities' },
-    { key: 'programs', label: 'Programs' },
-    { key: 'startups', label: 'Startups' },
-    { key: 'gallery', label: 'Gallery' },
-    { key: 'contact', label: 'Contact' },
+  const navItems: { key: PublicPageKey; label: string; icon: typeof Home }[] = [
+    { key: 'home', label: 'Home', icon: Home },
+    { key: 'about', label: 'About', icon: Info },
+    { key: 'facilities', label: 'Facilities', icon: Building2 },
+    { key: 'programs', label: 'Programs', icon: Calendar },
+    { key: 'startups', label: 'Startups', icon: Rocket },
+    { key: 'gallery', label: 'Gallery', icon: Images },
+    { key: 'contact', label: 'Contact', icon: Mail },
+  ];
+
+  const mobileDockItems: { key: PublicPageKey; label: string; icon: typeof Home }[] = [
+    { key: 'home', label: 'Home', icon: Home },
+    { key: 'facilities', label: 'Labs', icon: Building2 },
+    { key: 'startups', label: 'Startups', icon: Rocket },
+    { key: 'programs', label: 'Events', icon: Calendar },
+    { key: 'contact', label: 'Contact', icon: Mail },
   ];
 
   const handleNav = (key: PublicPageKey) => {
@@ -199,135 +252,138 @@ export function PublicSite({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink">
-      {/* ACT-style Institutional Top Bar — Blue + Yellow + Red highlight */}
-      <div className="bg-navy-900 text-white border-b-2 border-gold-400">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            <span className="font-semibold text-gold-400">
-              Agni College of Technology (Autonomous)
-            </span>
-            <span className="hidden sm:inline text-white/60">|</span>
-            <span className="text-white/95">
-              A Section 8 Company under Companies Act, 2013
-            </span>
-          </div>
-          <span className="px-2 py-0.5 rounded bg-surface text-agni-red-600 font-bold tracking-tight whitespace-nowrap">
-            ★ Admissions &amp; Incubation Open 2026–27
-          </span>
-        </div>
-      </div>
+    <div className="min-h-screen flex flex-col bg-canvas text-ink pb-16 lg:pb-0">
+      {/* Official AIF Letterhead Website Head (matching attached letterhead PDF) */}
+      <AifLetterheadHeader />
 
-      {/* Clean 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur border-b border-hairline shadow-sm">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
-          <button
-            onClick={() => handleNav('home')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <img
-              src={AIF_LOGO_PATH}
-              alt="Agni Incubation Foundation"
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 object-contain"
-            />
-            <div className="leading-tight">
-              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-navy-900 block whitespace-nowrap shrink-0">
-                Agni Incubation Foundation
-              </span>
-              <span className="hidden sm:block text-[10px] font-bold text-agni-red-600 tracking-wide">
-                Agni College of Technology · Chennai
-              </span>
-            </div>
-          </button>
-
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-ink-secondary">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                onClick={() => handleNav(item.key)}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 border-b-2 ${
-                  activePage === item.key
-                    ? 'text-navy-900 border-gold-500 font-semibold'
-                    : 'border-transparent hover:text-navy-900'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+      {/* iOS-Inspired Frosted Floating Navigation Bar */}
+      <header className="sticky top-0 z-40 px-2 sm:px-4 pt-1.5 pb-1.5 bg-canvas/70 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto aif-glass-nav text-white rounded-2xl border border-white/15 shadow-lg px-3 sm:px-4 h-12 flex items-center justify-between gap-3">
+          <nav className="hidden lg:flex items-center gap-1 text-[12.5px] font-medium text-white/90">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activePage === item.key;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => handleNav(item.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
+                    isActive
+                      ? 'bg-gold-400 text-navy-950 font-bold shadow-sm'
+                      : 'hover:bg-white/12 hover:text-gold-400'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 shrink-0">
             <button
               onClick={currentUser ? onOpenPortal : onSignIn}
-              className="px-3.5 py-2 text-sm font-semibold text-navy-900 border border-hairline-strong hover:bg-surface-muted rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-white border border-white/35 hover:bg-white/12 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {currentUser ? 'Open Portal' : 'Login'}
             </button>
             {!currentUser && (
               <button
                 onClick={() => onOpenRegister()}
-                className="px-4 py-2 text-sm font-semibold text-white bg-navy-900 hover:bg-royal-600 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3.5 py-1.5 text-xs font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
               >
                 Register
               </button>
             )}
           </div>
 
-          <button
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            aria-label="Toggle navigation menu"
-            className="lg:hidden p-2 text-navy-900 rounded-lg hover:bg-surface-muted"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          {/* Mobile / Tablet compact navigation bar */}
+          <div className="flex lg:hidden items-center justify-between w-full gap-2">
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle navigation menu"
+              className="p-1.5 text-white rounded-xl hover:bg-white/12 shrink-0 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={currentUser ? onOpenPortal : onSignIn}
+                className="px-3 py-1 text-xs font-semibold text-white border border-white/35 hover:bg-white/12 rounded-xl whitespace-nowrap cursor-pointer"
+              >
+                {currentUser ? 'Portal' : 'Login'}
+              </button>
+              {!currentUser && (
+                <button
+                  onClick={() => onOpenRegister()}
+                  className="px-3.5 py-1 text-xs font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  Register
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-surface border-t border-hairline px-5 py-4 space-y-2">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                onClick={() => handleNav(item.key)}
-                className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium ${
-                  activePage === item.key
-                    ? 'bg-royal-50 text-royal-600 font-semibold'
-                    : 'text-ink-secondary hover:bg-surface-muted'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-            <button onClick={() => handleNav('mentors')} className="block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-ink-secondary">
-              Mentors
+          <div className="lg:hidden mt-1.5 max-w-7xl mx-auto aif-glass-dock border border-hairline rounded-2xl p-3 space-y-1 shadow-xl">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => handleNav(item.key)}
+                  className={`flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+                    activePage === item.key
+                      ? 'bg-royal-600 text-white font-semibold'
+                      : 'text-ink-secondary hover:bg-royal-50'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              onClick={() => handleNav('mentors')}
+              className={`flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-xl text-sm font-medium ${
+                activePage === 'mentors' ? 'bg-royal-600 text-white' : 'text-ink-secondary hover:bg-royal-50'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4 shrink-0" />
+              <span>Mentors</span>
             </button>
-            <button onClick={() => handleNav('partners')} className="block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-ink-secondary">
-              Industry Partners
+            <button
+              onClick={() => handleNav('partners')}
+              className={`flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-xl text-sm font-medium ${
+                activePage === 'partners' ? 'bg-royal-600 text-white' : 'text-ink-secondary hover:bg-royal-50'
+              }`}
+            >
+              <Handshake className="w-4 h-4 shrink-0" />
+              <span>Industry Partners</span>
             </button>
-            <div className="pt-2 border-t border-hairline flex gap-2">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onSignIn();
-                }}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-navy-900 border border-hairline-strong rounded-lg"
-              >
-                Login
-              </button>
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  if (currentUser) onOpenPortal();
-                  else onOpenRegister();
-                }}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-navy-900 rounded-lg"
-              >
-                {currentUser ? 'Portal' : 'Register'}
-              </button>
-            </div>
           </div>
         )}
       </header>
+
+      {/* Non-intrusive connectivity retry banner if API refresh failed */}
+      {loadError && (
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-2">
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-900">
+            <span>{loadError}</span>
+            {onRetryLoad && (
+              <button
+                type="button"
+                onClick={onRetryLoad}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         {activePage === 'home' && (
@@ -338,147 +394,168 @@ export function PublicSite({
                 <SmartImage
                   src={HERO_IMG}
                   alt="Agni Incubation Foundation Campus"
+                  eager
                   className="w-full h-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#164473]/95 via-[#1E5086]/85 to-[#1E5086]/45" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#164473]/92 via-[#1E5086]/68 to-[#1E5086]/20" />
+                <FloatingInnovationBg tone="hero" />
               </div>
 
-              <div className="relative max-w-7xl mx-auto px-5 sm:px-8 pt-16 pb-28 sm:pt-24 sm:pb-32">
+              <div className="relative max-w-7xl mx-auto px-5 sm:px-8 pt-12 pb-22 sm:pt-16 sm:pb-26">
                 <div className="max-w-2xl">
-                  <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-agni-red-600 bg-surface/95 px-3 py-1 rounded-full shadow-sm mb-4">
-                    <span>●</span>
-                    <span>{heroCms?.subtitle || 'Agni College of Technology · Chennai'}</span>
-                  </p>
-                  <h1 className="font-display text-4xl sm:text-5xl lg:text-[58px] font-bold tracking-tight leading-[1.06] text-white headline-balance">
-                    Agni Incubation{' '}
-                    <span className="text-gold-400 block sm:inline">Foundation</span>
-                  </h1>
-                  <p className="mt-4 text-lg sm:text-xl font-semibold text-white tracking-wide">
+                  <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-white headline-balance">
                     {heroCms?.title || 'Innovate · Incubate · Grow'}
-                  </p>
-                  <p className="mt-4 text-base text-slate-200 leading-relaxed max-w-xl">
+                  </h1>
+                  <p className="mt-3 text-sm sm:text-base text-white/95 leading-relaxed max-w-xl">
                     {heroCms?.body ||
-                      'Connecting students, faculty, startup founders, innovators, mentors, and industry partners to build sustainable, high-impact ventures from campus to market.'}
+                      'Connecting students, faculty, startup founders, mentors, and industry partners to turn research and ideas into market-ready ventures.'}
                   </p>
-                  <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                  <div className="mt-6 flex flex-wrap items-center gap-3">
                     <button
-                      onClick={() => onOpenRegister()}
-                      className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+                      onClick={onOpenStartupApply}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-full transition-all hover:scale-[1.02] cursor-pointer whitespace-nowrap shadow-sm"
                     >
-                      Register Now
+                      Apply Incubation
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleNav('about')}
-                      className="px-6 py-3 text-sm font-medium text-white border border-white/40 hover:bg-white/10 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+                      className="px-3 py-2.5 text-sm font-medium text-gold-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Know More
-                    </button>
-                    <button
-                      onClick={currentUser ? onOpenPortal : onSignIn}
-                      className="px-5 py-3 text-sm font-medium text-gold-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      {currentUser ? 'Open Dashboard →' : 'Portal Login →'}
+                      Learn More →
                     </button>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* Overlapping White 4-Column Statistics Card */}
-            <section className="max-w-7xl mx-auto px-5 sm:px-8 -mt-14 relative z-10">
-              <div className="bg-surface border border-hairline rounded-2xl shadow-lg px-6 py-6 sm:px-8 sm:py-7 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:divide-x divide-hairline">
-                <div className="flex items-center gap-3.5 lg:pr-4">
-                  <div className="w-11 h-11 rounded-xl bg-royal-50 text-royal-600 flex items-center justify-center shrink-0">
+            {/* Overlapping White 4-Column Statistics Card with Animated Counters */}
+            <section className="max-w-7xl mx-auto px-5 sm:px-8 -mt-11 relative z-10">
+              <div className="bg-surface/95 backdrop-blur-md border border-hairline rounded-2xl shadow-lg px-5 py-4 sm:px-7 sm:py-5 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 lg:divide-x divide-hairline">
+                <div className="flex items-center gap-3 lg:pr-4">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-royal-50 to-royal-100 text-royal-600 flex items-center justify-center shrink-0">
                     <Rocket className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="font-display text-2xl font-bold text-navy-900 tabular-nums">
-                      {data.stats.startupsCount}+
+                    <p className="font-display text-xl sm:text-2xl font-bold text-navy-900">
+                      <AnimatedCounter value={data.stats.startupsCount} suffix="+" />
                     </p>
-                    <p className="text-xs text-ink-secondary">Active Startups</p>
+                    <p className="text-xs text-ink-secondary">Incubated Startups</p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3.5 lg:pl-6 lg:pr-4">
-                  <div className="w-11 h-11 rounded-xl bg-gold-100 text-gold-600 flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-3 lg:pl-5 lg:pr-4">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gold-100 to-amber-50 text-gold-600 flex items-center justify-center shrink-0">
                     <Lightbulb className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="font-display text-2xl font-bold text-navy-900 tabular-nums">
-                      {data.stats.facilitiesCount}
+                    <p className="font-display text-xl sm:text-2xl font-bold text-navy-900">
+                      <AnimatedCounter value={data.stats.facilitiesCount} />
                     </p>
                     <p className="text-xs text-ink-secondary">Labs & Prototyping Spaces</p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3.5 lg:pl-6 lg:pr-4">
-                  <div className="w-11 h-11 rounded-xl bg-royal-50 text-royal-600 flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-3 lg:pl-5 lg:pr-4">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-royal-50 to-royal-100 text-royal-600 flex items-center justify-center shrink-0">
                     <Handshake className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="font-display text-2xl font-bold text-navy-900 tabular-nums">
-                      {data.partners.length}+
+                    <p className="font-display text-xl sm:text-2xl font-bold text-navy-900">
+                      <AnimatedCounter value={data.partners.length} suffix="+" />
                     </p>
                     <p className="text-xs text-ink-secondary">Industry Partners</p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3.5 lg:pl-6">
-                  <div className="w-11 h-11 rounded-xl bg-gold-100 text-gold-600 flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-3 lg:pl-5">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gold-100 to-amber-50 text-gold-600 flex items-center justify-center shrink-0">
                     <Trophy className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="font-display text-2xl font-bold text-navy-900 tabular-nums">
-                      {data.stats.mentorsCount}+
+                    <p className="font-display text-xl sm:text-2xl font-bold text-navy-900">
+                      <AnimatedCounter value={data.stats.mentorsCount} suffix="+" />
                     </p>
-                    <p className="text-xs text-ink-secondary">Active Domain Mentors</p>
+                    <p className="text-xs text-ink-secondary">Domain Mentors</p>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* Centered Our Focus Areas with Gold Flanked Dividers */}
-            <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-20">
-              <div className="flex items-center justify-center gap-5 mb-10">
-                <div className="hidden sm:block h-0.5 w-24 bg-gradient-to-r from-transparent to-gold-400" />
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 text-center">
-                  Our <span className="text-agni-red-600">Focus</span> Areas
-                </h2>
-                <div className="hidden sm:block h-0.5 w-24 bg-gradient-to-l from-transparent to-gold-400" />
-              </div>
+            {/* Centered Our Focus Areas with Layered Surface & Floating Depth */}
+            <section className="relative overflow-hidden bg-gradient-to-b from-canvas via-surface to-royal-50/40 py-12 lg:py-16">
+              <FloatingInnovationBg tone="light" density="subtle" />
+              <div className="relative max-w-7xl mx-auto px-5 sm:px-8">
+                <ScrollReveal>
+                  <div className="flex items-center justify-center gap-4 mb-9">
+                    <div className="hidden sm:block h-0.5 w-20 bg-gradient-to-r from-transparent to-gold-400" />
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 text-center">
+                      Our <span className="text-agni-red-600">Focus</span> Areas
+                    </h2>
+                    <div className="hidden sm:block h-0.5 w-20 bg-gradient-to-l from-transparent to-gold-400" />
+                  </div>
+                </ScrollReveal>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {FOCUS_AREAS.map((area) => {
-                  const Icon = area.icon;
-                  return (
-                    <div
-                      key={area.title}
-                      className="bg-surface border border-hairline rounded-2xl p-6 text-center flex flex-col items-center hover:border-royal-500/60 hover:shadow-md transition-all"
-                    >
-                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${area.iconBg}`}>
-                        <Icon className="w-6 h-6" />
-                      </div>
-                      <h3 className="font-display text-base font-semibold text-navy-900 leading-snug">
-                        {area.title}
-                      </h3>
-                      <p className="mt-2 text-xs text-ink-secondary leading-relaxed">
-                        {area.description}
-                      </p>
-                    </div>
-                  );
-                })}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  {FOCUS_AREAS.map((area, idx) => {
+                    const Icon = area.icon;
+                    return (
+                      <ScrollReveal key={area.title} variant="scale" delayMs={idx * 70}>
+                        <div className="h-full bg-surface border border-hairline rounded-2xl p-6 text-center flex flex-col items-center shadow-xs hover:shadow-lg hover:-translate-y-1 hover:border-royal-500/50 transition-all duration-300 border-t-2 border-t-gold-400">
+                          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3.5 shadow-xs ${area.iconBg}`}>
+                            <Icon className="w-6 h-6" />
+                          </div>
+                          <h3 className="font-display text-base font-bold text-navy-900 leading-snug">
+                            {area.title}
+                          </h3>
+                          <p className="mt-2 text-xs text-ink-secondary leading-relaxed">
+                            {area.description}
+                          </p>
+                        </div>
+                      </ScrollReveal>
+                    );
+                  })}
+                </div>
               </div>
             </section>
 
-            {/* Facilities & Infrastructure Showcase */}
-            <section className="bg-surface border-y border-hairline py-16 lg:py-20">
+            {/* Dual Horizontal Auto-Sliding Startup Logo Carousels */}
+            <section className="py-12 lg:py-16 bg-gradient-to-b from-royal-50/50 to-surface border-t border-hairline space-y-12 overflow-hidden">
+              <ScrollReveal>
+                <StartupLogoCarousel
+                  eyebrow="Active Cohort"
+                  title="Our Current Startups"
+                  subtitle="Click any verified startup logo to visit its official website or connect via LinkedIn."
+                  startups={currentStartups}
+                  emptyMessage="Published current cohort startups will appear here automatically once verified by Admin."
+                  accent="royal"
+                />
+              </ScrollReveal>
+
               <div className="max-w-7xl mx-auto px-5 sm:px-8">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+                <div className="h-px bg-gradient-to-r from-transparent via-hairline-strong to-transparent" />
+              </div>
+
+              <ScrollReveal delayMs={80}>
+                <StartupLogoCarousel
+                  eyebrow="Alumni Ventures"
+                  title="Our Graduated Startups"
+                  subtitle="Enterprises that completed incubation and scaled independently from our campus ecosystem."
+                  startups={graduatedStartups}
+                  emptyMessage="Graduated ventures published by Admin will be showcased here."
+                  accent="gold"
+                />
+              </ScrollReveal>
+            </section>
+
+            {/* Facilities & Infrastructure Showcase */}
+            <section className="bg-surface border-y border-hairline py-12 lg:py-14">
+              <div className="max-w-7xl mx-auto px-5 sm:px-8">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
                   <div>
-                    <p className="text-sm font-medium text-royal-600 mb-1.5">Infrastructure</p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-royal-600 mb-1">Infrastructure</p>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">
-                      Facilities built for rapid engineering validation
+                      Prototyping labs &amp; workspaces
                     </h2>
                   </div>
                   <button
@@ -490,55 +567,58 @@ export function PublicSite({
                   </button>
                 </div>
 
-                <div className="grid md:grid-cols-3 gap-6">
-                  {data.facilities.slice(0, 3).map((fac, idx) => (
-                    <div
-                      key={fac.id}
-                      className="bg-canvas border border-hairline rounded-2xl overflow-hidden flex flex-col"
-                    >
-                      <div className="aspect-[4/3] w-full overflow-hidden bg-surface-muted">
-                        <SmartImage
-                          src={fac.imageUrl || (idx === 0 ? IDEA_LAB_IMG : idx === 1 ? COWORK_IMG : IOT_IMG)}
-                          alt={fac.name}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="p-5 flex-1 flex flex-col">
-                        <p className="text-xs text-ink-muted">
-                          {fac.category} · {fac.location} · Capacity {fac.capacity}
-                        </p>
-                        <h3 className="mt-1.5 font-display text-base font-semibold text-navy-900">
-                          {fac.name}
-                        </h3>
-                        <p className="mt-2 text-sm text-ink-secondary leading-relaxed line-clamp-3">
-                          {fac.description}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {loading && data.facilities.length === 0 ? (
+                  <CardsSkeletonRow count={3} />
+                ) : (
+                  <div className="grid md:grid-cols-3 gap-6">
+                    {data.facilities.slice(0, 3).map((fac, idx) => (
+                      <ScrollReveal key={fac.id} delayMs={idx * 80}>
+                        <div className="h-full bg-gradient-to-b from-canvas to-surface border border-hairline rounded-2xl overflow-hidden flex flex-col shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+                          <div className="aspect-[4/3] w-full overflow-hidden bg-surface-muted">
+                            <SmartImage
+                              src={fac.imageUrl || (idx === 0 ? IDEA_LAB_IMG : idx === 1 ? COWORK_IMG : IOT_IMG)}
+                              alt={fac.name}
+                              className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                            />
+                          </div>
+                          <div className="p-5 flex-1 flex flex-col">
+                            <p className="text-xs font-medium text-royal-600">
+                              {fac.category} · {fac.location} · Capacity {fac.capacity}
+                            </p>
+                            <h3 className="mt-1.5 font-display text-base font-bold text-navy-900">
+                              {fac.name}
+                            </h3>
+                            <p className="mt-2 text-sm text-ink-secondary leading-relaxed line-clamp-3">
+                              {fac.description}
+                            </p>
+                          </div>
+                        </div>
+                      </ScrollReveal>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
 
             {/* Startup Ecosystem Highlights */}
-            <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 lg:py-20">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <section className="max-w-7xl mx-auto px-5 sm:px-8 py-12 lg:py-14">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
                 <div>
-                  <p className="text-sm font-medium text-royal-600 mb-1.5">Featured Startups</p>
+                  <p className="text-xs font-bold uppercase tracking-wide text-royal-600 mb-1">Portfolio</p>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">
-                    Ventures scaling inside Agni Incubation Foundation
+                    Incubated &amp; graduated ventures
                   </h2>
                 </div>
-                <div className="flex items-center gap-5">
+                <div className="flex flex-wrap items-center gap-4">
                   <button
                     onClick={onOpenStartupApply}
-                    className="px-4 py-2 text-xs font-semibold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg whitespace-nowrap"
+                    className="px-4 py-2 text-xs font-semibold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg whitespace-nowrap cursor-pointer"
                   >
                     Apply for Incubation
                   </button>
                   <button
                     onClick={() => handleNav('startups')}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-royal-600 hover:text-navy-900 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-royal-600 hover:text-navy-900 whitespace-nowrap cursor-pointer"
                   >
                     Browse Directory
                     <ArrowRight className="w-4 h-4" />
@@ -608,12 +688,12 @@ export function PublicSite({
 
             {/* Auto-Scrolling Event & Campus Photo Gallery */}
             {data.gallery && data.gallery.length > 0 && (
-              <section className="py-16 lg:py-20 bg-canvas border-t border-hairline overflow-hidden">
-                <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+              <section className="py-12 lg:py-14 bg-canvas border-t border-hairline overflow-hidden">
+                <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
                   <div>
-                    <p className="text-sm font-medium text-royal-600 mb-1.5">Campus & Activities</p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-royal-600 mb-1">Campus Life</p>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">
-                      Events, Labs & Incubation Moments
+                      Workshops, sprints &amp; demo days
                     </h2>
                   </div>
                   <button
@@ -661,8 +741,8 @@ export function PublicSite({
             )}
 
             {/* Mentors, Partners & Events */}
-            <section className="bg-surface border-y border-hairline py-16 lg:py-20">
-              <div className="max-w-7xl mx-auto px-5 sm:px-8 grid lg:grid-cols-12 gap-12">
+            <section className="bg-surface border-y border-hairline py-12 lg:py-14">
+              <div className="max-w-7xl mx-auto px-5 sm:px-8 grid lg:grid-cols-12 gap-10">
                 <div className="lg:col-span-6">
                   <div className="flex items-end justify-between mb-6">
                     <div>
@@ -750,29 +830,29 @@ export function PublicSite({
             </section>
 
             {/* Closing CTA Strip */}
-            <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16">
-              <div className="bg-navy-900 text-white rounded-2xl border-t-4 border-gold-400 p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-md">
+            <section className="max-w-7xl mx-auto px-5 sm:px-8 py-10 lg:py-12">
+              <div className="bg-navy-900 text-white rounded-2xl border-t-4 border-gold-400 p-7 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-md">
                 <div className="max-w-2xl">
-                  <p className="inline-block text-xs font-bold text-agni-red-600 bg-surface px-2.5 py-0.5 rounded mb-3">
-                    Join the Ecosystem
+                  <p className="inline-block text-xs font-bold text-agni-red-600 bg-surface px-2.5 py-0.5 rounded mb-2.5">
+                    Get Started
                   </p>
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight headline-balance">
-                    One central identity across incubation, mentoring, events, and campus QR access.
+                  <h2 className="font-display text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight headline-balance">
+                    Single portal for mentoring, events, lab bookings, and visitor QR passes.
                   </h2>
-                  <p className="mt-3 text-sm sm:text-base text-white/90 leading-relaxed">
-                    Choose your registration category or submit a five-step startup incubation application directly online.
+                  <p className="mt-2 text-sm text-white/90 leading-relaxed">
+                    Select your membership category to create an account and access role-specific dashboards.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3 shrink-0">
                   <button
                     onClick={() => onOpenRegister()}
-                    className="px-6 py-3 text-sm font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-5 py-2.5 text-sm font-bold text-navy-950 bg-gold-400 hover:bg-gold-500 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    Register With AIF
+                    Create Account
                   </button>
                   <button
                     onClick={currentUser ? onOpenPortal : onSignIn}
-                    className="px-5 py-3 text-sm font-semibold text-white border border-white/40 hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-5 py-2.5 text-sm font-semibold text-white border border-white/40 hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {currentUser ? 'Open Portal' : 'Member Login'}
                   </button>
@@ -783,41 +863,69 @@ export function PublicSite({
         )}
 
         {activePage === 'about' && (
-          <section className="max-w-7xl mx-auto px-5 sm:px-8 py-14">
-            <p className="text-sm font-bold text-agni-red-600 mb-2">About AIF</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-navy-900 tracking-tight headline-balance max-w-3xl">
-              Institutional foundation for applied innovation and venture creation
-            </h1>
-            <p className="mt-4 text-base text-ink-secondary max-w-3xl leading-relaxed">
-              Associated with Agni College of Technology, Chennai, the Agni Incubation Foundation (AIF) provides structured mentorship, prototyping infrastructure, intellectual property guidance, and transparent governance for engineering-led startups.
-            </p>
-            <div className="mt-12 grid md:grid-cols-2 gap-8">
-              <div className="bg-surface border border-hairline rounded-2xl p-7">
-                <h2 className="font-display text-xl font-semibold text-navy-900">
-                  {visionCms?.title || 'Our Vision'}
-                </h2>
-                <p className="mt-3 text-sm text-ink-secondary leading-relaxed">{visionCms?.body}</p>
+          <section className="relative overflow-hidden bg-gradient-to-b from-royal-50/70 via-canvas to-surface py-14 lg:py-16">
+            <FloatingInnovationBg tone="light" />
+            <div className="relative max-w-7xl mx-auto px-5 sm:px-8">
+              <ScrollReveal>
+                <p className="inline-block text-xs font-bold uppercase tracking-wider text-agni-red-600 bg-surface border border-agni-red-100 px-3 py-1 rounded-full mb-3">
+                  About AIF
+                </p>
+                <h1 className="font-display text-3xl sm:text-4xl font-bold text-navy-900 tracking-tight headline-balance max-w-3xl">
+                  Institutional foundation for applied innovation and venture creation
+                </h1>
+                <p className="mt-4 text-base text-ink-secondary max-w-3xl leading-relaxed">
+                  Associated with Agni College of Technology, Chennai, the Agni Incubation Foundation (AIF) provides structured mentorship, prototyping infrastructure, intellectual property guidance, and transparent governance for engineering-led startups.
+                </p>
+              </ScrollReveal>
+
+              <div className="mt-10 grid md:grid-cols-2 gap-7">
+                <ScrollReveal variant="scale" delayMs={60}>
+                  <div className="h-full relative overflow-hidden rounded-3xl bg-gradient-to-br from-navy-900 to-navy-950 text-white p-8 shadow-lg border-t-4 border-gold-400 hover:-translate-y-1 transition-transform duration-300">
+                    <div className="w-12 h-12 rounded-2xl bg-gold-400/20 text-gold-400 flex items-center justify-center mb-4">
+                      <Compass className="w-6 h-6" />
+                    </div>
+                    <h2 className="font-display text-2xl font-bold text-white">
+                      {visionCms?.title || 'Our Vision'}
+                    </h2>
+                    <p className="mt-3 text-sm sm:text-[15px] text-white/90 leading-relaxed">
+                      {visionCms?.body ||
+                        'Empowering innovators to build inclusive, socially responsible, and sustainable technology ventures solving real-world challenges.'}
+                    </p>
+                  </div>
+                </ScrollReveal>
+
+                <ScrollReveal variant="scale" delayMs={140}>
+                  <div className="h-full relative overflow-hidden rounded-3xl bg-gradient-to-br from-surface via-royal-50/60 to-gold-100/40 p-8 shadow-md border border-hairline border-t-4 border-t-royal-600 hover:-translate-y-1 transition-transform duration-300">
+                    <div className="w-12 h-12 rounded-2xl bg-royal-100 text-royal-600 flex items-center justify-center mb-4">
+                      <Target className="w-6 h-6" />
+                    </div>
+                    <h2 className="font-display text-2xl font-bold text-navy-900">
+                      {missionCms?.title || 'Our Mission'}
+                    </h2>
+                    <p className="mt-3 text-sm sm:text-[15px] text-ink-secondary leading-relaxed">
+                      {missionCms?.body ||
+                        'Transforming promising ideas into viable products and scalable companies through lab access, mentoring, IP support, and industry collaboration.'}
+                    </p>
+                  </div>
+                </ScrollReveal>
               </div>
-              <div className="bg-surface border border-hairline rounded-2xl p-7">
-                <h2 className="font-display text-xl font-semibold text-navy-900">
-                  {missionCms?.title || 'Our Mission'}
-                </h2>
-                <p className="mt-3 text-sm text-ink-secondary leading-relaxed">{missionCms?.body}</p>
+
+              <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {[
+                  { step: '01', name: 'Ideation & Screening', desc: 'Open calls for student, faculty, and external innovator proposals with initial committee review.' },
+                  { step: '02', name: 'Pre-Incubation & IP', desc: 'Problem validation, prototyping inside IDEA Lab, and formal intellectual property declarations.' },
+                  { step: '03', name: 'MVP & Validation', desc: 'Mentor pairing, quarterly progress milestones, pilot testing, and funding applications.' },
+                  { step: '04', name: 'Commercialization & Exit', desc: 'Customer revenue scaling, investor pitch days, statutory filings, and alumni graduation.' },
+                ].map((stage, idx) => (
+                  <ScrollReveal key={stage.step} delayMs={idx * 70}>
+                    <div className="h-full bg-surface border border-hairline hover:border-royal-500/50 rounded-2xl p-6 shadow-xs hover:shadow-md hover:-translate-y-1 transition-all duration-300">
+                      <p className="font-mono text-xs font-bold text-agni-red-600 tabular-nums">{stage.step}</p>
+                      <h3 className="mt-2 font-display text-base font-bold text-navy-900">{stage.name}</h3>
+                      <p className="mt-2 text-sm text-ink-secondary leading-relaxed">{stage.desc}</p>
+                    </div>
+                  </ScrollReveal>
+                ))}
               </div>
-            </div>
-            <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {[
-                { step: '01', name: 'Ideation & Screening', desc: 'Open calls for student, faculty, and external innovator proposals with initial committee review.' },
-                { step: '02', name: 'Pre-Incubation & IP', desc: 'Problem validation, prototyping inside IDEA Lab, and formal intellectual property declarations.' },
-                { step: '03', name: 'MVP & Validation', desc: 'Mentor pairing, quarterly progress milestones, pilot testing, and funding applications.' },
-                { step: '04', name: 'Commercialization & Exit', desc: 'Customer revenue scaling, investor pitch days, statutory filings, and alumni graduation.' },
-              ].map((stage) => (
-                <div key={stage.step} className="bg-surface border border-hairline rounded-2xl p-6">
-                  <p className="font-mono text-xs font-medium text-royal-600 tabular-nums">{stage.step}</p>
-                  <h3 className="mt-2 font-display text-base font-semibold text-navy-900">{stage.name}</h3>
-                  <p className="mt-2 text-sm text-ink-secondary leading-relaxed">{stage.desc}</p>
-                </div>
-              ))}
             </div>
           </section>
         )}
@@ -921,19 +1029,19 @@ export function PublicSite({
               </button>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-surface-muted rounded-lg border border-hairline">
-                {domains.map((domain) => (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'current', 'graduated'] as const).map((cohort) => (
                   <button
-                    key={domain}
-                    onClick={() => setStartupDomainFilter(domain)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                      startupDomainFilter === domain
-                        ? 'bg-surface text-navy-900 shadow-sm'
-                        : 'text-ink-secondary hover:text-navy-900'
+                    key={cohort}
+                    onClick={() => setStartupCohortFilter(cohort)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
+                      startupCohortFilter === cohort
+                        ? 'bg-navy-900 text-white border-navy-900'
+                        : 'bg-surface text-ink-secondary border-hairline hover:border-royal-500'
                     }`}
                   >
-                    {domain}
+                    {cohort === 'all' ? 'All Cohorts' : cohort === 'current' ? 'Current Startups' : 'Graduated'}
                   </button>
                 ))}
               </div>
@@ -942,49 +1050,115 @@ export function PublicSite({
                 value={startupQuery}
                 onChange={(e) => setStartupQuery(e.target.value)}
                 placeholder="Search startups..."
-                className="px-3.5 py-2 text-sm bg-surface border border-hairline rounded-lg w-full sm:w-64"
+                className="px-3.5 py-2 text-sm bg-surface border border-hairline rounded-xl w-full sm:w-64"
               />
             </div>
 
-            <div className="grid md:grid-cols-2 gap-6">
-              {filteredStartups.map((st) => (
-                <div key={st.id} className="bg-surface border border-hairline rounded-2xl p-6">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-royal-50 border border-hairline flex items-center justify-center overflow-hidden shrink-0">
-                      {st.logoUrl ? (
-                        <SmartImage src={st.logoUrl} alt={`${st.name} logo`} className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="font-display text-lg font-bold text-royal-600">
-                          {st.name.slice(0, 2).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-ink-muted">
-                        {st.domain} · {STAGE_LABELS[st.stage] || st.stage}
-                        {st.incubationYear ? ` · Incubated ${st.incubationYear}` : ''}
-                      </p>
-                      <h2 className="mt-1 font-display text-xl font-semibold text-navy-900">{st.name}</h2>
-                      {st.founderNames && (
-                        <p className="text-xs text-ink-secondary mt-0.5">Founders: {st.founderNames}</p>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-3 text-sm text-ink-secondary leading-relaxed">{st.description}</p>
-                  {st.productDetails && (
-                    <p className="mt-3 text-sm text-ink">
-                      <span className="font-medium text-navy-900">Product: </span>
-                      {st.productDetails}
-                    </p>
-                  )}
-                  <div className="mt-3 pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-ink-muted">{st.registrationStatus} · Team of {st.teamSize}</span>
-                    {st.achievements && (
-                      <span className="font-medium text-emerald-700">{st.achievements}</span>
-                    )}
-                  </div>
-                </div>
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-surface-muted rounded-xl border border-hairline mb-8 w-fit max-w-full">
+              {domains.map((domain) => (
+                <button
+                  key={domain}
+                  onClick={() => setStartupDomainFilter(domain)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    startupDomainFilter === domain
+                      ? 'bg-surface text-navy-900 shadow-sm'
+                      : 'text-ink-secondary hover:text-navy-900'
+                  }`}
+                >
+                  {domain}
+                </button>
               ))}
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-6">
+              {filteredStartups.map((st) => {
+                const safeWebsite = normalizeSafeUrl(st.website);
+                const safeLinkedin = normalizeSafeUrl(st.linkedinUrl);
+                const safeFounderLi = normalizeSafeUrl(st.founderLinkedinUrl);
+                const safeFounderWeb = normalizeSafeUrl(st.founderWebsiteUrl);
+                return (
+                  <div key={st.id} className="bg-surface border border-hairline hover:border-royal-500/50 rounded-2xl p-6 shadow-xs hover:shadow-md transition-all">
+                    <div className="flex items-start gap-4">
+                      <div className="w-14 h-14 rounded-2xl bg-royal-50 border border-hairline flex items-center justify-center overflow-hidden shrink-0">
+                        {st.logoUrl ? (
+                          <SmartImage src={st.logoUrl} alt={`${st.name} logo`} className="w-full h-full object-contain p-1" />
+                        ) : (
+                          <span className="font-display text-lg font-bold text-royal-600">
+                            {st.name.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                          <span className="font-semibold text-royal-600">{st.domain}</span>
+                          <span>·</span>
+                          <span>{isGraduatedStartup(st) ? 'Graduated' : 'Current'}</span>
+                          {st.incubationYear ? <span>· {st.incubationYear}</span> : null}
+                        </div>
+                        <h2 className="mt-1 font-display text-xl font-bold text-navy-900">{st.name}</h2>
+                        {st.founderNames && (
+                          <p className="text-xs text-ink-secondary mt-0.5">Founders: {st.founderNames}</p>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-3 text-sm text-ink-secondary leading-relaxed">{st.description}</p>
+                    {st.productDetails && (
+                      <p className="mt-3 text-sm text-ink">
+                        <span className="font-medium text-navy-900">Product: </span>
+                        {st.productDetails}
+                      </p>
+                    )}
+                    <div className="mt-4 pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {safeWebsite && (
+                          <a
+                            href={safeWebsite}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-royal-50 text-royal-600 hover:bg-royal-600 hover:text-white font-semibold transition-colors"
+                          >
+                            <Globe className="w-3 h-3" />
+                            Website
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                        {safeLinkedin && (
+                          <a
+                            href={safeLinkedin}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#e8f1fa] text-[#0A66C2] hover:bg-[#0A66C2] hover:text-white font-semibold transition-colors"
+                          >
+                            <Linkedin className="w-3 h-3" />
+                            LinkedIn
+                          </a>
+                        )}
+                        {safeFounderLi && (
+                          <a
+                            href={safeFounderLi}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-royal-600 hover:underline font-medium"
+                          >
+                            Founder LinkedIn
+                          </a>
+                        )}
+                        {safeFounderWeb && (
+                          <a
+                            href={safeFounderWeb}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-royal-600 hover:underline font-medium"
+                          >
+                            Portfolio
+                          </a>
+                        )}
+                      </div>
+                      <span className="text-ink-muted">Team of {st.teamSize}</span>
+                    </div>
+                  </div>
+                );
+              })}
               {filteredStartups.length === 0 && (
                 <p className="text-sm text-ink-muted col-span-2 py-12 text-center bg-surface border border-hairline rounded-2xl">
                   No startups match your current filter.
@@ -1113,14 +1287,14 @@ export function PublicSite({
                     <Mail className="w-4 h-4 text-royal-600 shrink-0 mt-1" />
                     <div>
                       <p className="font-semibold text-navy-900">Email</p>
-                      <p className="text-ink-secondary mt-0.5">incubation@act.edu.in</p>
+                      <p className="text-ink-secondary mt-0.5">aif@act.edu.in</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
                     <Phone className="w-4 h-4 text-royal-600 shrink-0 mt-1" />
                     <div>
                       <p className="font-semibold text-navy-900">Office Telephone</p>
-                      <p className="text-ink-secondary mt-0.5 tabular-nums">+91 44 6740 9444</p>
+                      <p className="text-ink-secondary mt-0.5 tabular-nums">044 4997 2901 · +91 94450 24081</p>
                     </div>
                   </div>
                 </div>
@@ -1174,11 +1348,11 @@ export function PublicSite({
       </main>
 
       <footer className="bg-navy-900 text-white border-t-4 border-gold-400">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-9 sm:py-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
           <div>
             <p className="font-display font-bold text-gold-400 text-base">Agni Incubation Foundation</p>
             <p className="mt-2 text-xs text-white/90 leading-relaxed">
-              Agni College of Technology, OMR, Thalambur, Chennai 600130. Innovate, Incubate, Grow.
+              OMR, Thalambur, Chennai 600130 · aif@act.edu.in
             </p>
           </div>
           <div>
@@ -1213,6 +1387,34 @@ export function PublicSite({
           © {new Date().getFullYear()} Agni Incubation Foundation · Agni College of Technology
         </div>
       </footer>
+
+      {/* iOS-Inspired Frosted Floating Mobile Bottom Navigation Dock */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-2 pt-1 pointer-events-none"
+      >
+        <div className="pointer-events-auto aif-glass-dock border border-hairline/90 shadow-xl rounded-2xl px-1.5 py-1.5 flex items-center justify-around">
+          {mobileDockItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activePage === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => handleNav(item.key)}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-royal-600 text-white shadow-xs'
+                    : 'text-ink-secondary hover:text-royal-600'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

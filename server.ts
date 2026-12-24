@@ -125,7 +125,12 @@ app.get('/api/public/bootstrap', async (_req, res) => {
               eq(startups.approvalStatus, 'approved'),
             ),
           )
-          .orderBy(desc(startups.isFeatured), desc(startups.incubationYear), desc(startups.id)),
+          .orderBy(
+            asc(startups.sortOrder),
+            desc(startups.isFeatured),
+            desc(startups.incubationYear),
+            desc(startups.id),
+          ),
         db.select().from(mentors).where(eq(mentors.isPublic, true)).orderBy(mentors.id),
         db.select().from(industryPartners).where(eq(industryPartners.isPublic, true)).orderBy(industryPartners.id),
         db.select().from(events).where(eq(events.isPublic, true)).orderBy(events.eventDate),
@@ -374,6 +379,21 @@ app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
   res.json({ user: req.dbUser });
 });
 
+const optionalSafeUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((val) => {
+    if (!val) return true;
+    try {
+      const u = new URL(val);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'URL must start with http:// or https://')
+  .optional();
+
 const profileUpdateSchema = z.object({
   fullName: z.string().trim().min(2).max(140).optional(),
   phone: z.string().trim().max(30).optional(),
@@ -383,13 +403,19 @@ const profileUpdateSchema = z.object({
   employeeId: z.string().trim().max(60).optional(),
   designation: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(160).optional(),
+  linkedinUrl: optionalSafeUrl,
+  portfolioUrl: optionalSafeUrl,
+  companyWebsiteUrl: optionalSafeUrl,
+  githubUrl: optionalSafeUrl,
+  otherLinks: z.string().trim().max(500).optional(),
+  showSocialLinks: z.boolean().optional(),
 });
 
 app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
   try {
     const parsed = profileUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid profile details.' });
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile details.' });
       return;
     }
     const [updated] = await db
@@ -1478,10 +1504,15 @@ app.post('/api/startups', requireAuth, requireRoles(...ADMIN_ROLES), async (req:
       logoUrl: z.string().max(2_000_000).optional().default(''),
       domain: z.string().trim().min(2).max(100),
       stage: z.string().default('ideation'),
+      cohortType: z.enum(['current', 'graduated']).optional().default('current'),
+      sortOrder: z.number().int().min(0).max(9999).optional().default(0),
       teamSize: z.number().int().min(1).default(1),
       registrationStatus: z.string().default('Pre-Incorporation'),
       location: z.string().default('Chennai, Tamil Nadu'),
-      website: z.string().default(''),
+      website: optionalSafeUrl.default(''),
+      linkedinUrl: optionalSafeUrl.default(''),
+      founderLinkedinUrl: optionalSafeUrl.default(''),
+      founderWebsiteUrl: optionalSafeUrl.default(''),
       description: z.string().trim().min(5),
       productDetails: z.string().default(''),
       achievements: z.string().default(''),
@@ -1494,7 +1525,7 @@ app.post('/api/startups', requireAuth, requireRoles(...ADMIN_ROLES), async (req:
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid startup fields.' });
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid startup fields.' });
       return;
     }
     const [created] = await db.insert(startups).values(parsed.data).returning();
@@ -1532,6 +1563,12 @@ app.patch('/api/startups/:id', requireAuth, async (req: AuthRequest, res) => {
       if (typeof req.body?.name === 'string' && req.body.name.trim()) allowed.name = req.body.name.trim();
       if (typeof req.body?.domain === 'string' && req.body.domain.trim()) allowed.domain = req.body.domain.trim();
       if (typeof req.body?.stage === 'string') allowed.stage = req.body.stage;
+      if (req.body?.cohortType === 'current' || req.body?.cohortType === 'graduated') {
+        allowed.cohortType = req.body.cohortType;
+      }
+      if (typeof req.body?.sortOrder === 'number' && Number.isFinite(req.body.sortOrder)) {
+        allowed.sortOrder = Math.max(0, Math.round(req.body.sortOrder));
+      }
       if (typeof req.body?.isPublic === 'boolean') allowed.isPublic = req.body.isPublic;
       if (typeof req.body?.isFeatured === 'boolean') allowed.isFeatured = req.body.isFeatured;
       if (typeof req.body?.isActive === 'boolean') allowed.isActive = req.body.isActive;
@@ -1542,10 +1579,52 @@ app.patch('/api/startups/:id', requireAuth, async (req: AuthRequest, res) => {
       if (typeof req.body?.founderNames === 'string') allowed.founderNames = req.body.founderNames;
       if (typeof req.body?.logoUrl === 'string') allowed.logoUrl = req.body.logoUrl;
     }
+    const validateUrlField = (val: unknown): string | undefined => {
+      if (typeof val !== 'string') return undefined;
+      const trimmed = val.trim();
+      if (!trimmed) return '';
+      try {
+        const u = new URL(trimmed);
+        return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : undefined;
+      } catch {
+        return undefined;
+      }
+    };
     if (typeof req.body?.achievements === 'string') allowed.achievements = req.body.achievements;
     if (typeof req.body?.productDetails === 'string') allowed.productDetails = req.body.productDetails;
     if (typeof req.body?.description === 'string') allowed.description = req.body.description;
-    if (typeof req.body?.website === 'string') allowed.website = req.body.website;
+    if (typeof req.body?.website === 'string') {
+      const checked = validateUrlField(req.body.website);
+      if (checked === undefined) {
+        res.status(400).json({ error: 'Company website URL must start with http:// or https://.' });
+        return;
+      }
+      allowed.website = checked;
+    }
+    if (typeof req.body?.linkedinUrl === 'string') {
+      const checked = validateUrlField(req.body.linkedinUrl);
+      if (checked === undefined) {
+        res.status(400).json({ error: 'Company LinkedIn URL must start with http:// or https://.' });
+        return;
+      }
+      allowed.linkedinUrl = checked;
+    }
+    if (typeof req.body?.founderLinkedinUrl === 'string') {
+      const checked = validateUrlField(req.body.founderLinkedinUrl);
+      if (checked === undefined) {
+        res.status(400).json({ error: 'Founder LinkedIn URL must start with http:// or https://.' });
+        return;
+      }
+      allowed.founderLinkedinUrl = checked;
+    }
+    if (typeof req.body?.founderWebsiteUrl === 'string') {
+      const checked = validateUrlField(req.body.founderWebsiteUrl);
+      if (checked === undefined) {
+        res.status(400).json({ error: 'Founder website URL must start with http:// or https://.' });
+        return;
+      }
+      allowed.founderWebsiteUrl = checked;
+    }
     const [updated] = await db.update(startups).set(allowed).where(eq(startups.id, id)).returning();
     res.json({ startup: updated });
   } catch (error) {

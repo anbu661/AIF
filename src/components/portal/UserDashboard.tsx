@@ -7,9 +7,12 @@ import {
   Check,
   Clock,
   FileText,
+  Github,
+  Globe,
   GraduationCap,
   Handshake,
   Lightbulb,
+  Linkedin,
   Plus,
   Printer,
   QrCode,
@@ -21,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
+import { normalizeSafeUrl, validateUrlMap } from '../../lib/url.ts';
 import type { Agreement, AnnouncementResource, EventItem, Facility, UserProfile } from '../../lib/types.ts';
 import { APP_STATUS_LABELS, ROLE_LABELS, STAGE_LABELS, TRACKING_STEPS } from '../../lib/types.ts';
 import {
@@ -184,6 +188,12 @@ export function UserDashboard({
     academicYear: user.academicYear || '',
     designation: user.designation || '',
     organization: user.organization || '',
+    linkedinUrl: user.linkedinUrl || '',
+    portfolioUrl: user.portfolioUrl || '',
+    companyWebsiteUrl: user.companyWebsiteUrl || '',
+    githubUrl: user.githubUrl || '',
+    otherLinks: user.otherLinks || '',
+    showSocialLinks: user.showSocialLinks !== false,
   });
 
   useEffect(() => {
@@ -370,6 +380,16 @@ export function UserDashboard({
 
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();
+    const urlError = validateUrlMap([
+      { label: 'LinkedIn Profile', value: profileForm.linkedinUrl, linkedInOnly: true },
+      { label: 'Personal Portfolio', value: profileForm.portfolioUrl },
+      { label: 'Company Website', value: profileForm.companyWebsiteUrl },
+      { label: 'GitHub Profile', value: profileForm.githubUrl },
+    ]);
+    if (urlError) {
+      notify(urlError, 'error');
+      return;
+    }
     try {
       const res = await authFetch('/api/me', {
         method: 'PATCH',
@@ -1420,8 +1440,13 @@ export function UserDashboard({
           )}
 
           {tab === 'profile' && (
-            <form onSubmit={saveProfile} className="max-w-2xl bg-surface border border-hairline rounded-2xl p-6 space-y-4">
-              <h3 className="text-base font-semibold text-navy-900">Account Profile</h3>
+            <form onSubmit={saveProfile} className="max-w-2xl bg-surface border border-hairline rounded-2xl p-6 space-y-5 shadow-xs">
+              <div>
+                <h3 className="text-base font-bold text-navy-900">Account Profile</h3>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Update your institutional details and professional social links.
+                </p>
+              </div>
               <div className="grid sm:grid-cols-2 gap-4">
                 <input placeholder="Full Name" value={profileForm.fullName} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
                 <input placeholder="Phone" value={profileForm.phone} onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
@@ -1430,6 +1455,50 @@ export function UserDashboard({
                 <input placeholder="Designation" value={profileForm.designation} onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
                 <input placeholder="Organization" value={profileForm.organization} onChange={(e) => setProfileForm({ ...profileForm, organization: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
               </div>
+
+              <div className="pt-4 border-t border-hairline space-y-3">
+                <h4 className="text-sm font-bold text-navy-900">Professional Links</h4>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <input type="url" placeholder="LinkedIn URL (https://linkedin.com/in/...)" value={profileForm.linkedinUrl} onChange={(e) => setProfileForm({ ...profileForm, linkedinUrl: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="url" placeholder="Personal Portfolio (https://...)" value={profileForm.portfolioUrl} onChange={(e) => setProfileForm({ ...profileForm, portfolioUrl: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="url" placeholder="Company Website (https://...)" value={profileForm.companyWebsiteUrl} onChange={(e) => setProfileForm({ ...profileForm, companyWebsiteUrl: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                  <input type="url" placeholder="GitHub Profile (https://github.com/...)" value={profileForm.githubUrl} onChange={(e) => setProfileForm({ ...profileForm, githubUrl: e.target.value })} className="px-3 py-2 text-sm border border-hairline rounded-lg" />
+                </div>
+                <input placeholder="Other Professional Links (comma-separated URLs)" value={profileForm.otherLinks} onChange={(e) => setProfileForm({ ...profileForm, otherLinks: e.target.value })} className="w-full px-3 py-2 text-sm border border-hairline rounded-lg" />
+                <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={profileForm.showSocialLinks}
+                    onChange={(e) => setProfileForm({ ...profileForm, showSocialLinks: e.target.checked })}
+                    className="rounded border-hairline"
+                  />
+                  Display professional links on public profiles when applicable
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {normalizeSafeUrl(profileForm.linkedinUrl) && (
+                    <a href={normalizeSafeUrl(profileForm.linkedinUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#e8f1fa] text-[#0A66C2] text-xs font-semibold">
+                      <Linkedin className="w-3.5 h-3.5" /> LinkedIn
+                    </a>
+                  )}
+                  {normalizeSafeUrl(profileForm.portfolioUrl) && (
+                    <a href={normalizeSafeUrl(profileForm.portfolioUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-royal-50 text-royal-600 text-xs font-semibold">
+                      <Globe className="w-3.5 h-3.5" /> Portfolio
+                    </a>
+                  )}
+                  {normalizeSafeUrl(profileForm.companyWebsiteUrl) && (
+                    <a href={normalizeSafeUrl(profileForm.companyWebsiteUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-royal-50 text-royal-600 text-xs font-semibold">
+                      <Globe className="w-3.5 h-3.5" /> Website
+                    </a>
+                  )}
+                  {normalizeSafeUrl(profileForm.githubUrl) && (
+                    <a href={normalizeSafeUrl(profileForm.githubUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-muted text-navy-900 text-xs font-semibold">
+                      <Github className="w-3.5 h-3.5" /> GitHub
+                    </a>
+                  )}
+                </div>
+              </div>
+
               <button type="submit" className="px-5 py-2.5 text-sm font-semibold text-white bg-navy-900 hover:bg-royal-600 rounded-lg cursor-pointer">
                 Save Profile Changes
               </button>

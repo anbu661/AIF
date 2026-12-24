@@ -6,9 +6,16 @@ interface SmartImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  eager?: boolean;
 }
 
-export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartImageProps) {
+export function SmartImage({
+  src,
+  alt,
+  className = '',
+  fallbackLabel,
+  eager = false,
+}: SmartImageProps) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -30,6 +37,8 @@ export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartIma
     <img
       src={src}
       alt={alt}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding={eager ? 'sync' : 'async'}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

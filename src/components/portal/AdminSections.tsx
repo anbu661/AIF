@@ -18,7 +18,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Download,
+  ExternalLink,
   FileText,
+  Globe,
+  Linkedin,
   Lock,
   Pencil,
   Plus,
@@ -37,6 +40,7 @@ import {
   printApplicationIpWorksheet,
 } from '../../lib/aifPrint.ts';
 import { authFetch } from '../../lib/firebase.ts';
+import { normalizeSafeUrl, validateUrlMap } from '../../lib/url.ts';
 import {
   APPLICANT_TYPE_LABELS,
   APP_STATUS_LABELS,
@@ -247,10 +251,16 @@ export function AdminSections({
     domain: 'CleanTech & Energy',
     description: '',
     stage: 'pre_incubation',
+    cohortType: 'current' as 'current' | 'graduated',
+    sortOrder: 0,
     teamSize: 2,
     incubationYear: new Date().getFullYear(),
     founderNames: '',
     logoUrl: '',
+    website: '',
+    linkedinUrl: '',
+    founderLinkedinUrl: '',
+    founderWebsiteUrl: '',
     isFeatured: false,
     approvalStatus: 'approved' as 'pending' | 'approved' | 'rejected',
     isActive: true,
@@ -264,6 +274,12 @@ export function AdminSections({
     founderNames: string;
     incubationYear: string;
     logoUrl: string;
+    website: string;
+    linkedinUrl: string;
+    founderLinkedinUrl: string;
+    founderWebsiteUrl: string;
+    cohortType: 'current' | 'graduated';
+    sortOrder: string;
   } | null>(null);
   const [verifyTarget, setVerifyTarget] = useState<any>(null);
   const [verifyForm, setVerifyForm] = useState({
@@ -696,12 +712,23 @@ export function AdminSections({
 
   const createStartup = async (e: FormEvent) => {
     e.preventDefault();
+    const urlError = validateUrlMap([
+      { label: 'Company Website', value: newStartup.website },
+      { label: 'Company LinkedIn', value: newStartup.linkedinUrl, linkedInOnly: true },
+      { label: 'Founder LinkedIn', value: newStartup.founderLinkedinUrl, linkedInOnly: true },
+      { label: 'Founder Portfolio', value: newStartup.founderWebsiteUrl },
+    ]);
+    if (urlError) {
+      notify(urlError, 'error');
+      return;
+    }
     const res = await authFetch('/api/startups', {
       method: 'POST',
       body: JSON.stringify({
         ...newStartup,
         teamSize: Number(newStartup.teamSize),
         incubationYear: Number(newStartup.incubationYear),
+        sortOrder: Number(newStartup.sortOrder) || 0,
       }),
     });
     if (res.ok) {
@@ -711,17 +738,26 @@ export function AdminSections({
         domain: 'CleanTech & Energy',
         description: '',
         stage: 'pre_incubation',
+        cohortType: 'current',
+        sortOrder: 0,
         teamSize: 2,
         incubationYear: new Date().getFullYear(),
         founderNames: '',
         logoUrl: '',
+        website: '',
+        linkedinUrl: '',
+        founderLinkedinUrl: '',
+        founderWebsiteUrl: '',
         isFeatured: false,
         approvalStatus: 'approved',
         isActive: true,
         isPublic: true,
       });
       loadSection();
-    } else notify('Failed to create startup.', 'error');
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notify(json.error || 'Failed to create startup.', 'error');
+    }
   };
 
   const updateStartupStage = async (id: number, stage: string, isPublic?: boolean) => {
@@ -753,6 +789,16 @@ export function AdminSections({
   const saveEditStartup = async (e: FormEvent) => {
     e.preventDefault();
     if (!editingStartup) return;
+    const urlError = validateUrlMap([
+      { label: 'Company Website', value: editingStartup.website },
+      { label: 'Company LinkedIn', value: editingStartup.linkedinUrl, linkedInOnly: true },
+      { label: 'Founder LinkedIn', value: editingStartup.founderLinkedinUrl, linkedInOnly: true },
+      { label: 'Founder Portfolio', value: editingStartup.founderWebsiteUrl },
+    ]);
+    if (urlError) {
+      notify(urlError, 'error');
+      return;
+    }
     const res = await authFetch(`/api/startups/${editingStartup.id}`, {
       method: 'PATCH',
       body: JSON.stringify({
@@ -762,6 +808,12 @@ export function AdminSections({
         founderNames: editingStartup.founderNames,
         incubationYear: editingStartup.incubationYear ? Number(editingStartup.incubationYear) : null,
         logoUrl: editingStartup.logoUrl,
+        website: editingStartup.website,
+        linkedinUrl: editingStartup.linkedinUrl,
+        founderLinkedinUrl: editingStartup.founderLinkedinUrl,
+        founderWebsiteUrl: editingStartup.founderWebsiteUrl,
+        cohortType: editingStartup.cohortType,
+        sortOrder: Number(editingStartup.sortOrder) || 0,
       }),
     });
     if (res.ok) {
@@ -769,7 +821,8 @@ export function AdminSections({
       setEditingStartup(null);
       loadSection();
     } else {
-      notify('Could not update startup details.', 'error');
+      const json = await res.json().catch(() => ({}));
+      notify(json.error || 'Could not update startup details.', 'error');
     }
   };
 
@@ -2416,6 +2469,57 @@ export function AdminSections({
               onChange={(e) => setNewStartup({ ...newStartup, logoUrl: e.target.value })}
               className="px-3 py-2 text-sm border border-hairline rounded-lg"
             />
+            <select
+              value={newStartup.cohortType}
+              onChange={(e) =>
+                setNewStartup({
+                  ...newStartup,
+                  cohortType: e.target.value as 'current' | 'graduated',
+                })
+              }
+              className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+            >
+              <option value="current">Current Startup</option>
+              <option value="graduated">Graduated Startup</option>
+            </select>
+            <input
+              type="url"
+              placeholder="Official Website URL (https://...)"
+              value={newStartup.website}
+              onChange={(e) => setNewStartup({ ...newStartup, website: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              type="url"
+              placeholder="Company LinkedIn URL"
+              value={newStartup.linkedinUrl}
+              onChange={(e) => setNewStartup({ ...newStartup, linkedinUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              type="url"
+              placeholder="Founder LinkedIn URL (optional)"
+              value={newStartup.founderLinkedinUrl}
+              onChange={(e) => setNewStartup({ ...newStartup, founderLinkedinUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              type="url"
+              placeholder="Founder Portfolio URL (optional)"
+              value={newStartup.founderWebsiteUrl}
+              onChange={(e) => setNewStartup({ ...newStartup, founderWebsiteUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
+            <input
+              type="number"
+              min={0}
+              placeholder="Display Order (0 = first)"
+              value={newStartup.sortOrder}
+              onChange={(e) =>
+                setNewStartup({ ...newStartup, sortOrder: Number(e.target.value) })
+              }
+              className="px-3 py-2 text-sm border border-hairline rounded-lg"
+            />
             <input
               required
               placeholder="Short Description"
@@ -2479,11 +2583,68 @@ export function AdminSections({
                 }
                 className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
               />
+              <select
+                value={editingStartup.cohortType}
+                onChange={(e) =>
+                  setEditingStartup({
+                    ...editingStartup,
+                    cohortType: e.target.value as 'current' | 'graduated',
+                  })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              >
+                <option value="current">Current Startup</option>
+                <option value="graduated">Graduated Startup</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                placeholder="Display Order"
+                value={editingStartup.sortOrder}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, sortOrder: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
               <input
                 placeholder="Logo Image URL"
                 value={editingStartup.logoUrl}
                 onChange={(e) => setEditingStartup({ ...editingStartup, logoUrl: e.target.value })}
-                className="sm:col-span-2 px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                type="url"
+                placeholder="Official Website URL"
+                value={editingStartup.website}
+                onChange={(e) => setEditingStartup({ ...editingStartup, website: e.target.value })}
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                type="url"
+                placeholder="Company LinkedIn URL"
+                value={editingStartup.linkedinUrl}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, linkedinUrl: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                type="url"
+                placeholder="Founder LinkedIn URL"
+                value={editingStartup.founderLinkedinUrl}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, founderLinkedinUrl: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
+              />
+              <input
+                type="url"
+                placeholder="Founder Portfolio URL"
+                value={editingStartup.founderWebsiteUrl}
+                onChange={(e) =>
+                  setEditingStartup({ ...editingStartup, founderWebsiteUrl: e.target.value })
+                }
+                className="px-3 py-2 text-sm border border-hairline rounded-lg bg-surface"
               />
               <input
                 required
@@ -2508,7 +2669,7 @@ export function AdminSections({
               <thead className="bg-surface-muted text-xs text-ink-secondary">
                 <tr>
                   <th className="px-4 py-3">Startup / Founders</th>
-                  <th className="px-4 py-3">Domain &amp; Year</th>
+                  <th className="px-4 py-3">Cohort &amp; Order</th>
                   <th className="px-4 py-3">Lifecycle Stage</th>
                   <th className="px-4 py-3">Approval</th>
                   <th className="px-4 py-3 text-right">Homepage &amp; Actions</th>
@@ -2522,10 +2683,36 @@ export function AdminSections({
                       <p className="text-xs text-ink-muted">
                         {st.founderNames || 'Founder not specified'}
                       </p>
+                      <div className="flex items-center gap-2 mt-1">
+                        {normalizeSafeUrl(st.website) && (
+                          <a
+                            href={normalizeSafeUrl(st.website)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-royal-600 hover:underline"
+                          >
+                            <Globe className="w-3 h-3" /> Web <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                        {normalizeSafeUrl(st.linkedinUrl) && (
+                          <a
+                            href={normalizeSafeUrl(st.linkedinUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#0A66C2] hover:underline"
+                          >
+                            <Linkedin className="w-3 h-3" /> LinkedIn
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      <span className="block">{st.domain}</span>
-                      <span className="font-mono text-ink-muted">Cohort {st.incubationYear || '—'}</span>
+                      <span className="block font-medium text-navy-900">
+                        {st.cohortType === 'graduated' || st.stage === 'graduated' ? 'Graduated' : 'Current'}
+                      </span>
+                      <span className="font-mono text-ink-muted">
+                        {st.domain} · Order #{st.sortOrder ?? 0}
+                      </span>
                     </td>
                     <td className="px-4 py-3">
                       <select
@@ -2565,6 +2752,15 @@ export function AdminSections({
                             founderNames: st.founderNames || '',
                             incubationYear: st.incubationYear ? String(st.incubationYear) : '',
                             logoUrl: st.logoUrl || '',
+                            website: st.website || '',
+                            linkedinUrl: st.linkedinUrl || '',
+                            founderLinkedinUrl: st.founderLinkedinUrl || '',
+                            founderWebsiteUrl: st.founderWebsiteUrl || '',
+                            cohortType:
+                              st.cohortType === 'graduated' || st.stage === 'graduated'
+                                ? 'graduated'
+                                : 'current',
+                            sortOrder: String(st.sortOrder ?? 0),
                           })
                         }
                         className="inline-flex items-center gap-1 font-semibold text-navy-900 hover:text-royal-600 cursor-pointer"

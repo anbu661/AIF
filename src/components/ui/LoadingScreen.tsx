@@ -1,70 +1,140 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-export const AIF_VIDEO_PATH = '/assets/aistudio/WhatsApp_Video_2026-12-23_at_2.41.38_PM_0df59bac.mp4';
-export const AIF_LOGO_PATH = '/assets/aistudio/35a48d84-a91b-4f5f-87e9-2e582e202608_87bd4a26.jpg';
+export const AIF_VIDEO_PATH = '/assets/aistudio/WhatsApp_Video_2026-12-23_at_2.41.38_PM__1__0df59bac.mp4';
+export const AIF_LOGO_PATH = '/assets/aistudio/be9bb1d9-e65a-4f4c-864d-b34320ef7799_87bd4a26.jpg';
 
 interface LoadingScreenProps {
   isReady: boolean;
+  onStartReveal: () => void;
   onFadeComplete: () => void;
 }
 
+const REVEAL_DURATION_MS = 700;
+
 /**
- * Full-screen AIF video loader tied strictly to real application readiness.
- * - Uses the exact uploaded video without modifying its animation.
- * - No fixed timer and no Skip Intro button.
- * - Smoothly fades out when essential resources are ready.
- * - Falls back cleanly to logo + spinner if video fails to load.
+ * Full-screen white intro loader that plays the final AGNI logo animation video once
+ * on initial website load, waits for the animation sequence to finish (or falls back
+ * cleanly to the static logo if video playback fails or reduced motion is preferred),
+ * and smoothly crossfades into the homepage header.
  */
-export function LoadingScreen({ isReady, onFadeComplete }: LoadingScreenProps) {
+export function LoadingScreen({ isReady, onStartReveal, onFadeComplete }: LoadingScreenProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const revealTriggeredRef = useRef(false);
+
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const [videoReadyToShow, setVideoReadyToShow] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
-  const [videoPlayedOnce, setVideoPlayedOnce] = useState(false);
+  const [videoEnded, setVideoEnded] = useState(false);
   const [fading, setFading] = useState(false);
 
-  // Fade out strictly once essential app resources are ready.
-  // If the video is actively playing normally, allow smooth fade-out as soon as resources finish.
+  // Sync reduced-motion media preference dynamically.
   useEffect(() => {
-    if (!isReady || fading) return;
-    if (videoFailed || videoPlayedOnce || document.readyState === 'complete') {
-      setFading(true);
-    }
-  }, [isReady, videoFailed, videoPlayedOnce, fading]);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+    setPrefersReducedMotion(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
+  // Lock background page scroll while the intro screen is active.
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  // Ensure muted autoplay starts cleanly; fall back to static logo if blocked.
+  useEffect(() => {
+    if (prefersReducedMotion || videoFailed) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.muted = true;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        setVideoFailed(true);
+      });
+    }
+  }, [prefersReducedMotion, videoFailed]);
+
+  // Safety guard solely for unreachable/broken streams that never decode a first frame.
+  useEffect(() => {
+    if (prefersReducedMotion || videoFailed || videoReadyToShow || videoEnded) return;
+    const timer = window.setTimeout(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) {
+        setVideoFailed(true);
+      }
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [prefersReducedMotion, videoFailed, videoReadyToShow, videoEnded]);
+
+  // Begin crossfade ONLY when essential app resources are ready AND either:
+  // - the intro video has played to completion, OR
+  // - reduced motion is enabled, OR
+  // - the video failed/was blocked and fell back to the static logo.
+  useEffect(() => {
+    if (!isReady || revealTriggeredRef.current) return;
+    if (videoEnded || videoFailed || prefersReducedMotion) {
+      revealTriggeredRef.current = true;
+      setFading(true);
+      onStartReveal();
+    }
+  }, [isReady, videoEnded, videoFailed, prefersReducedMotion, onStartReveal]);
+
+  // Unmount loading screen smoothly after CSS fade-out finishes.
   useEffect(() => {
     if (!fading) return;
-    const handle = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       onFadeComplete();
-    }, 520);
-    return () => window.clearTimeout(handle);
+    }, REVEAL_DURATION_MS);
+    return () => window.clearTimeout(timer);
   }, [fading, onFadeComplete]);
+
+  const showStaticFallback = videoFailed || prefersReducedMotion;
 
   return (
     <div
       role="status"
+      aria-live="polite"
       aria-label="Loading Agni Incubation Foundation"
-      className={`fixed inset-0 z-[200] flex items-center justify-center bg-white transition-opacity duration-500 ease-out ${
+      className={`fixed inset-0 z-[200] flex items-center justify-center bg-white transition-opacity duration-700 ease-out ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {!videoFailed ? (
+      {!showStaticFallback ? (
         <video
+          ref={videoRef}
           src={AIF_VIDEO_PATH}
           autoPlay
           muted
           playsInline
           preload="auto"
-          onEnded={() => setVideoPlayedOnce(true)}
+          disablePictureInPicture
+          controlsList="nodownload noplaybackrate noremoteplayback"
+          onLoadedData={() => setVideoReadyToShow(true)}
+          onCanPlay={() => setVideoReadyToShow(true)}
+          onEnded={() => setVideoEnded(true)}
           onError={() => setVideoFailed(true)}
-          className="w-full h-full max-w-5xl max-h-screen object-contain"
+          className={`w-full h-full max-w-full max-h-full object-contain bg-white select-none transition-opacity duration-200 ${
+            videoReadyToShow ? 'opacity-100' : 'opacity-0'
+          }`}
         />
       ) : (
-        <div className="flex flex-col items-center gap-6 px-6 text-center">
+        <div className="flex items-center justify-center px-6">
           <img
             src={AIF_LOGO_PATH}
             alt="Agni Incubation Foundation"
             referrerPolicy="no-referrer"
-            className="w-64 h-auto object-contain"
+            className="w-64 sm:w-80 h-auto object-contain mix-blend-multiply"
           />
-          <div className="w-8 h-8 rounded-full border-2 border-navy-900/15 border-t-royal-600 animate-spin" />
         </div>
       )}
     </div>

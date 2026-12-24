@@ -129,7 +129,7 @@ export function AgreementModal({
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-canvas">
           <AifLetterheadSheet docBadge={`${agreement.agreementCode} · Template v${agreement.templateVersion}`} compact>
-            <div className="text-[13px] text-slate-900 leading-relaxed whitespace-pre-wrap font-serif">
+            <div className="text-[13px] text-ink leading-relaxed whitespace-pre-wrap">
               {agreement.populatedBody}
             </div>
             <div className="mt-8 pt-6 border-t border-slate-200 grid sm:grid-cols-2 gap-6 text-xs">
@@ -210,7 +210,7 @@ export function AgreementModal({
                     value={typedSignature}
                     onChange={(e) => setTypedSignature(e.target.value)}
                     placeholder="Type full name as electronic signature"
-                    className="w-full px-3.5 py-2.5 text-base font-serif italic border border-hairline rounded-lg bg-royal-50/40"
+                    className="w-full px-3.5 py-2.5 text-base italic border border-hairline rounded-lg bg-royal-50/40"
                   />
                   <p className="text-[11px] text-ink-muted mt-1">
                     Required before submission. This records your electronic consent with timestamp and audit log.

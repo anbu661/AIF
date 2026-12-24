@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Mail, MapPin } from 'lucide-react';
 import { AIF_LOGO_PATH } from './LoadingScreen.tsx';
 
+export const ACT_LOGO_PATH = '/assets/aistudio/images_1b6e87d2.png';
+
 /**
  * Official Agni Incubation Foundation letterhead details extracted from
  * the institution's official letterhead, IP Worksheet, and Evaluation Report PDFs.
@@ -61,43 +63,64 @@ export const OFFICIAL_IP_SUPPORTING_DOCS = [
 
 export function AifLetterheadHeader({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="border-b-2 border-[#1E5086] bg-white px-4 sm:px-6 py-3 sm:py-4">
-      <div className="flex items-center justify-between gap-3 sm:gap-5">
-        <div className="flex items-center gap-2 shrink-0">
-          <img
-            src={AIF_LOGO_PATH}
-            alt="Agni Incubation Foundation"
-            className={`${compact ? 'w-12 h-12' : 'w-14 h-14 sm:w-16 sm:h-16'} object-contain`}
-          />
-        </div>
-        <div className="flex-1 text-center min-w-0">
-          <h1
-            className={`font-display font-extrabold tracking-tight text-[#1E5086] leading-tight ${
-              compact ? 'text-base sm:text-lg' : 'text-lg sm:text-2xl'
+    <div className="border-b-[3px] border-[#FFCC00] bg-white">
+      <div className="border-b border-[#1E5086] px-3 sm:px-6 py-1.5 sm:py-2">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          <div
+            className={`relative shrink-0 overflow-hidden bg-white ${
+              compact
+                ? 'w-24 h-11 sm:w-32 sm:h-14'
+                : 'w-24 h-11 sm:w-36 sm:h-16 lg:w-44 lg:h-[72px]'
             }`}
           >
-            {AIF_INSTITUTION_META.name}
-          </h1>
-          <p className="text-[10px] sm:text-xs font-bold text-[#C8102E] mt-0.5">
-            {AIF_INSTITUTION_META.legalTag}
-          </p>
-          <p className="text-[9px] sm:text-[10.5px] text-slate-700 leading-snug mt-0.5">
-            {AIF_INSTITUTION_META.accreditation}
-          </p>
-          <p className="text-[9px] sm:text-[10.5px] font-semibold text-[#123458] leading-snug">
-            {AIF_INSTITUTION_META.contactLine}
-          </p>
-        </div>
-        <div className="hidden sm:flex flex-col items-center justify-center shrink-0 text-center w-28 leading-tight">
-          <span className="font-display font-extrabold text-xl tracking-tight text-[#1E5086]">
-            Agni
-          </span>
-          <span className="mt-0.5 px-1.5 py-0.5 text-[9px] font-bold bg-[#FFCC00] text-[#164473] rounded-sm whitespace-nowrap">
-            College of Technology
-          </span>
-          <span className="text-[8px] font-bold text-[#C8102E] mt-0.5 whitespace-nowrap">
-            {AIF_INSTITUTION_META.collegeBadge}
-          </span>
+            <img
+              src={AIF_LOGO_PATH}
+              alt="Agni Incubation Foundation"
+              referrerPolicy="no-referrer"
+              className="absolute left-1/2 top-1/2 w-[148%] h-auto max-w-none -translate-x-[48.5%] -translate-y-[46%] mix-blend-multiply"
+            />
+          </div>
+
+          <div className="flex-1 text-center min-w-0 px-1">
+            <h1
+              className={`font-display font-extrabold tracking-tight text-[#1E5086] leading-none ${
+                compact ? 'text-sm sm:text-lg' : 'text-sm sm:text-xl lg:text-[23px]'
+              }`}
+            >
+              {AIF_INSTITUTION_META.name}
+            </h1>
+            <p className="text-[9px] sm:text-[11px] font-bold text-[#C8102E] leading-tight mt-0.5">
+              {AIF_INSTITUTION_META.legalTag}
+            </p>
+            <p className="hidden sm:block text-[9.5px] text-slate-700 leading-tight mt-0.5 truncate">
+              {AIF_INSTITUTION_META.accreditation}
+            </p>
+            <p className="text-[8.5px] sm:text-[9.5px] font-semibold text-[#123458] leading-tight mt-0.5 truncate">
+              {AIF_INSTITUTION_META.contactLine}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <img
+              src={ACT_LOGO_PATH}
+              alt="Agni College of Technology Emblem"
+              referrerPolicy="no-referrer"
+              className={`object-contain shrink-0 mix-blend-multiply ${
+                compact ? 'w-10 h-10 sm:w-12 sm:h-12' : 'w-10 h-10 sm:w-14 sm:h-14 lg:w-16 lg:h-16'
+              }`}
+            />
+            <div className="hidden md:flex flex-col items-start justify-center leading-none text-left">
+              <span className="font-display font-extrabold text-lg lg:text-xl tracking-tight text-[#1E5086]">
+                Agni
+              </span>
+              <span className="mt-0.5 px-1.5 py-0.5 text-[8.5px] lg:text-[9px] font-bold bg-[#FFCC00] text-[#164473] rounded-sm whitespace-nowrap">
+                College of Technology
+              </span>
+              <span className="text-[7.5px] lg:text-[8px] font-bold text-[#C8102E] mt-0.5 whitespace-nowrap">
+                {AIF_INSTITUTION_META.collegeBadge}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
